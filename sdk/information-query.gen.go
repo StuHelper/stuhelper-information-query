@@ -430,6 +430,7 @@ const (
 	ErrorReasonBotDisabled         ErrorReason = "bot_disabled"
 	ErrorReasonBotForbidden        ErrorReason = "bot_forbidden"
 	ErrorReasonCandidateChanged    ErrorReason = "candidate_changed"
+	ErrorReasonCatalogSelfOnly     ErrorReason = "catalog_self_only"
 	ErrorReasonChannelForbidden    ErrorReason = "channel_forbidden"
 	ErrorReasonCursorMismatch      ErrorReason = "cursor_mismatch"
 	ErrorReasonDomainForbidden     ErrorReason = "domain_forbidden"
@@ -458,6 +459,8 @@ func (e ErrorReason) Valid() bool {
 	case ErrorReasonBotForbidden:
 		return true
 	case ErrorReasonCandidateChanged:
+		return true
+	case ErrorReasonCatalogSelfOnly:
 		return true
 	case ErrorReasonChannelForbidden:
 		return true
@@ -1516,6 +1519,11 @@ func (r QueryInformationAuditResponse) ContentType() string {
 	return ""
 }
 
+// QueryInformationCapabilitiesResponse200Headers the declared response headers of an HTTP 200 response for QueryInformationCapabilities
+type QueryInformationCapabilitiesResponse200Headers struct {
+	StuHelperAccountKey *string
+}
+
 type QueryInformationCapabilitiesResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -1529,6 +1537,8 @@ type QueryInformationCapabilitiesResponse struct {
 	JSON403 *Error
 	// JSON503 the response for an HTTP 503 `application/json` response
 	JSON503 *Error
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *QueryInformationCapabilitiesResponse200Headers
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -1992,6 +2002,19 @@ func ParseQueryInformationCapabilitiesResponse(rsp *http.Response) (*QueryInform
 		}
 		response.JSON503 = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers QueryInformationCapabilitiesResponse200Headers
+		if values := rsp.Header.Values("StuHelper-Account-Key"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "StuHelper-Account-Key", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.StuHelperAccountKey = &value
+		}
+		response.Headers200 = &headers
 	}
 
 	return response, nil

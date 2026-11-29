@@ -129,7 +129,7 @@ export interface components {
              * @description Machine-readable failure cause for localized recovery guidance.
              * @enum {string}
              */
-            reason?: "invalid_parameter" | "invalid_scope" | "school_required" | "invalid_account_key" | "cursor_mismatch" | "candidate_changed" | "payload_too_large" | "bot_disabled" | "bot_forbidden" | "channel_forbidden" | "domain_forbidden" | "field_forbidden" | "audit_forbidden" | "unauthenticated" | "auth_unavailable" | "resolver_unavailable" | "provider_unavailable" | "audit_unavailable";
+            reason?: "invalid_parameter" | "invalid_scope" | "school_required" | "invalid_account_key" | "cursor_mismatch" | "candidate_changed" | "payload_too_large" | "bot_disabled" | "bot_forbidden" | "channel_forbidden" | "domain_forbidden" | "field_forbidden" | "audit_forbidden" | "unauthenticated" | "auth_unavailable" | "resolver_unavailable" | "provider_unavailable" | "audit_unavailable" | "catalog_self_only";
             /**
              * @description Affected business domain when a domain check or provider failed; never echoes query values.
              * @enum {string}
@@ -325,7 +325,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description Forbidden */
+            /** @description Forbidden. When an installed catalog provider is explicitly requested outside the caller’s own account and a specified school with group *, the reason is catalog_self_only and the domain is catalog. No partial results are returned. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -477,6 +477,8 @@ export interface operations {
             /** @description Success */
             200: {
                 headers: {
+                    /** @description Canonical business principal of the authenticated Admin caller. Used to identify a self-enrollment query. */
+                    "StuHelper-Account-Key"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -561,7 +563,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description Forbidden */
+            /** @description Forbidden. When an installed catalog provider is explicitly requested outside the caller’s own account and a specified school with group *, the reason is catalog_self_only and the domain is catalog. No partial results are returned. */
             403: {
                 headers: {
                     [name: string]: unknown;

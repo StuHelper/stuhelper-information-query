@@ -74,6 +74,9 @@ func (s Service) Preview(ctx context.Context, p account.Principal, id string, d 
 	if err = s.evaluate(ctx, p, "information-query.batch.read", q.Scope, &a, "domain_forbidden", "", ""); err != nil {
 		return out, err
 	}
+	if err = s.checkCatalogScope(p, q.Scope, q.Domains, q.Kind, q.Values); err != nil {
+		return out, err
+	}
 	out = BatchPreviewResult{
 		Entries:            make([]BatchPreviewEntry, len(q.Values)),
 		UnavailableDomains: []string{},
