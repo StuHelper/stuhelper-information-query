@@ -1,7 +1,7 @@
 ---
 type: development
 status: InReview
-updated: 2026-11-22
+updated: 2026-11-29
 ---
 
 # 信息查询装配与实施状态
@@ -15,9 +15,13 @@ updated: 2026-11-22
 | POST | `/api/v1/information-query/audit/query` | 独立授权的分页审计查询 |
 | POST | `/api/v1/information-query/capabilities` | 当前操作者在指定范围下的只读能力与装配预检 |
 
-OpenAPI 版本为 0.2.0。查询 kind 为 name、student_id、staff_id、qq、account。student_id 与 staff_id 必须指定学校。响应 groups 按候选分组，每组包含 candidate、items 与 has_more，候选保留 account、source、current、changed_at、scope 和区分标签 label。
+管理端成功预检时，响应头 `StuHelper-Account-Key` 提供当前操作者的业务账号标识。响应禁止缓存。普通查询默认不请求选课。查本人的选课时须指定学校，群范围为全部。
 
-客户端使用与宿主锁定提交一致的 SDK。判断能力预检、预览或审计筛选是否可用时，核对组合所用的 OpenAPI 快照与路由。当前 develop 与生产标签的 OpenAPI 版本号同为 0.2.0。
+查询或预览显式请求已装配的 catalog 域，目标或范围不满足上述条件时，返回 403、原因 `catalog_self_only` 及域 `catalog`。整个请求记录拒绝审计，不返回部分结果。提供方故障仍返回 503。
+
+OpenAPI 版本为 0.3.0。查询 kind 为 name、student_id、staff_id、qq、account。student_id 与 staff_id 必须指定学校。响应 groups 按候选分组，每组包含 candidate、items 与 has_more，候选保留 account、source、current、changed_at、scope 和区分标签 label。
+
+客户端使用与宿主锁定提交一致的 SDK。判断能力预检、预览或审计筛选是否可用时，核对组合所用的 OpenAPI 快照与路由。
 
 同名候选、同一账号的各来源与历史绑定均分组记录。历史绑定的 `current` 为 `false`，并附带来源和变更时间。`account` 线索直接形成一个候选，`changed_at` 取首页请求时间，在同一续页链保持一致。
 
