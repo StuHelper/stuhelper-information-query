@@ -434,3 +434,54 @@ type dummyResolver struct{}
 func (dummyResolver) Resolve(context.Context, account.Principal, iq.Lead) ([]iq.Candidate, string, error) {
 	return nil, "", nil
 }
+
+func TestCatalogRequiresOwnAccountInSpecificSchool(t *testing.T) {
+	for _, check := range []struct{ name, kind, value, school, group string }{
+		{"other account", "account", (account.Principal{Issuer: "test", Subject: "other"}).Key(), "school-a", "*"},
+		{"unspecified school", "account", actor.Key(), "*", "*"},
+		{"group scope", "account", actor.Key(), "school-a", "group-a"},
+		{"name lookup", "name", "Synthetic", "school-a", "*"},
+	} {
+		t.Run(check.name, func(t *testing.T) {
+			s, audit, auth, provider, q := fixture()
+			auth.platform = true
+			s.Providers["catalog"] = provider
+			q.Kind, q.Value = check.kind, check.value
+			q.Scope = admin.Scope{School: check.school, Group: check.group, Module: "*"}
+			q.Domains = []string{"profiles", "catalog"}
+			result, err := run(s, q)
+			var detail *iq.ErrorDetail
+			if !errors.Is(err, iq.ErrForbidden) || !errors.As(err, &detail) || detail.Reason != "catalog_self_only" || detail.Domain != "catalog" || len(result.Groups) != 0 || provider.calls != 0 || len(audit.records) != 1 {
+				t.Fatalf("unexpected catalog rejection: result groups=%d err=%v audit=%d", len(result.Groups), err, len(audit.records))
+			}
+			preview, err := s.Preview(context.Background(), actor, "batch-catalog", iq.Delivery{Channel: "admin"}, iq.BatchQuery{Kind: q.Kind, Values: []string{q.Value}, Scope: q.Scope, Domains: q.Domains, Purpose: "synthetic batch"})
+			if !errors.Is(err, iq.ErrForbidden) || !errors.As(err, &detail) || detail.Reason != "catalog_self_only" || len(preview.Entries) != 0 || len(audit.records) != 2 {
+				t.Fatalf("unexpected preview result: %v", err)
+			}
+		})
+	}
+}
+
+func TestCatalogSelfKeepsValidDomainResults(t *testing.T) {
+	s, _, auth, profiles, q := fixture()
+	auth.platform = true
+	catalog := &provider{}
+	s.Providers["catalog"] = catalog
+	q.Scope.Group = "*"
+	q.Scope.Module = "*"
+	q.Scope.School = "school-a"
+	q.Value = actor.Key()
+	q.Domains = []string{"catalog", "profiles"}
+	profiles.items[0].Subject = actor.Key()
+	result, err := run(s, q)
+	if err != nil || len(result.Groups) != 1 || len(result.Groups[0].Items) != 1 || catalog.calls != 1 || profiles.calls != 1 {
+		t.Fatalf("self lookup: %v", err)
+	}
+	q.Domains = []string{"profiles"}
+	q.Value = (account.Principal{Issuer: "test", Subject: "member"}).Key()
+	profiles.items[0].Subject = q.Value
+	result, err = run(s, q)
+	if err != nil || len(result.Groups) != 1 || len(result.Groups[0].Items) != 1 || catalog.calls != 1 {
+		t.Fatalf("other account lookup: %v", err)
+	}
+}

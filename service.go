@@ -197,6 +197,19 @@ func (a queryAuthorizer) Evaluate(ctx context.Context, p account.Principal, capa
 	a.allowed[key] = true
 	return nil
 }
+
+// The installed catalog provider exposes the caller's enrollments in one
+// school. Reject incompatible selections before querying any requested domain.
+func (s Service) checkCatalogScope(p account.Principal, scope admin.Scope, requested []string, kind string, values []string) error {
+	if s.Providers["catalog"] == nil || !slices.Contains(requested, "catalog") {
+		return nil
+	}
+	if kind != "account" || len(values) != 1 || values[0] != p.Key() || scope.School == "*" || scope.Group != "*" {
+		return detailErr(ErrForbidden, "catalog_self_only", "catalog", "")
+	}
+	return nil
+}
+
 func (s Service) Query(ctx context.Context, p account.Principal, id string, d Delivery, q Query) (out Result, err error) {
 	a := s.start(p, id, q.Purpose, "query", q.Scope, d)
 	defer func() {
@@ -236,6 +249,9 @@ func (s Service) Query(ctx context.Context, p account.Principal, id string, d De
 		if err = s.evaluate(ctx, p, "information-query.bot", q.Scope, &a, "bot_forbidden", "", ""); err != nil {
 			return out, err
 		}
+	}
+	if err = s.checkCatalogScope(p, q.Scope, q.Domains, q.Kind, []string{q.Value}); err != nil {
+		return out, err
 	}
 	out, err = s.resolveQuery(ctx, p, q, &a)
 	if err != nil {

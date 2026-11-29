@@ -1,5 +1,5 @@
 id: information-query
-version: 0.2.0
+version: 0.3.0
 kind: module
 api: 1
 critical: false
@@ -28,6 +28,8 @@ capabilities:
   - information-query.audit
 scenario_tests:
   IQ-01:
+    - service_test.go#TestCatalogRequiresOwnAccountInSpecificSchool
+    - service_test.go#TestCatalogSelfKeepsValidDomainResults
     - resolver_test.go#TestResolveKindsGroupsAndHistory
   IQ-02:
     - authorization_test.go#TestAuthorizationReuseEndsAtRequestBoundary

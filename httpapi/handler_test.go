@@ -542,6 +542,9 @@ func TestCapabilitiesEndpointSDKIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if resp.HTTPResponse.Header.Get("StuHelper-Account-Key") != actor.Key() || resp.HTTPResponse.Header.Get("Cache-Control") != "no-store" {
+		t.Fatal("current account preflight must be private and identify the authenticated caller")
+	}
 	if resp.StatusCode() != 200 || resp.JSON200 == nil {
 		t.Fatalf("status=%d body=%s", resp.StatusCode(), string(resp.Body))
 	}

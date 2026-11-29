@@ -97,6 +97,9 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var q iq.CapabilitiesRequest
 		if err = decode(w, r, &q); err == nil {
 			out, err = h.Service.Capabilities(r.Context(), p, d, q)
+			if err == nil && d.Channel == "admin" {
+				w.Header().Set("StuHelper-Account-Key", p.Key())
+			}
 		}
 		write(w, out, err)
 		return
