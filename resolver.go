@@ -26,6 +26,40 @@ func fingerprint(v any) string {
 	b, _ := json.Marshal(v)
 	return fmt.Sprintf("%x", sha256.Sum256(b))
 }
+func (s Service) resolveLead(ctx context.Context, p account.Principal, lead Lead, requestID string) ([]Candidate, string, error) {
+	resolver := s.Resolvers[lead.Kind]
+	if resolver == nil {
+		s.observe(Event{RequestID: requestID, Stage: StageResolve, Kind: lead.Kind, Code: "resolver_missing"})
+		return nil, "", detailErr(ErrUnavailable, "resolver_unavailable", "", "")
+	}
+	start := time.Now()
+	candidates, next, err := resolver.Resolve(ctx, p, lead)
+	if err == nil {
+		return candidates, next, nil
+	}
+	domain := ""
+	var detail error
+	switch {
+	case errors.Is(err, ErrForbidden):
+		if lead.Kind == "name" || lead.Kind == "student_id" || lead.Kind == "staff_id" {
+			domain = "verification"
+		}
+		detail = detailErr(ErrForbidden, "domain_forbidden", domain, "")
+	case errors.Is(err, ErrUnauthenticated):
+		detail = detailErr(ErrUnauthenticated, "unauthenticated", "", "")
+	case errors.Is(err, ErrInvalid):
+		detail = detailErr(ErrInvalid, "invalid_lead", "", "")
+	default:
+		detail = detailErr(ErrUnavailable, "resolver_unavailable", "", "")
+	}
+	code := "resolver_error"
+	if !errors.Is(detail, ErrUnavailable) {
+		code = detail.Error()
+	}
+	s.observe(Event{RequestID: requestID, Stage: StageResolve, Kind: lead.Kind, Code: code, Duration: time.Since(start)})
+	return nil, "", detail
+}
+
 func (s Service) resolveQuery(ctx context.Context, p account.Principal, q Query, a *Audit) (out Result, err error) {
 	out = Result{Groups: []CandidateGroup{}, UnavailableDomains: []string{}}
 	// Check every requested domain before resolving or disclosing even candidate labels.
@@ -82,30 +116,12 @@ func (s Service) resolveQuery(ctx context.Context, p account.Principal, q Query,
 		if q.Kind == "account" {
 			candidate = Candidate{Account: q.Value, Source: "account", Current: true, ChangedAt: *cursor.StartedAt, Scope: q.Scope, Label: []Field{}}
 		} else {
-			resolver := s.Resolvers[q.Kind]
-			if resolver == nil {
-				s.observe(Event{RequestID: a.RequestID, Stage: StageResolve, Kind: q.Kind, Code: "resolver_missing"})
-				return out, detailErr(ErrUnavailable, "resolver_unavailable", "", "")
-			}
 			resolveStart := time.Now()
-			candidates, n, e := resolver.Resolve(ctx, p, Lead{Kind: q.Kind, Value: q.Value, Scope: q.Scope, Purpose: q.Purpose, Limit: 1, After: cursor.Lead})
-			resolveDuration := time.Since(resolveStart)
+			candidates, n, e := s.resolveLead(ctx, p, Lead{Kind: q.Kind, Value: q.Value, Scope: q.Scope, Purpose: q.Purpose, Limit: 1, After: cursor.Lead}, a.RequestID)
 			if e != nil {
-				if errors.Is(e, ErrForbidden) {
-					s.observe(Event{RequestID: a.RequestID, Stage: StageResolve, Kind: q.Kind, Code: "forbidden", Duration: resolveDuration})
-					resolverDomain := ""
-					if q.Kind == "name" || q.Kind == "student_id" || q.Kind == "staff_id" {
-						resolverDomain = "verification"
-					}
-					return out, detailErr(ErrForbidden, "domain_forbidden", resolverDomain, "")
-				}
-				if errors.Is(e, ErrUnauthenticated) {
-					s.observe(Event{RequestID: a.RequestID, Stage: StageResolve, Kind: q.Kind, Code: "unauthenticated", Duration: resolveDuration})
-					return out, detailErr(ErrUnauthenticated, "unauthenticated", "", "")
-				}
-				s.observe(Event{RequestID: a.RequestID, Stage: StageResolve, Kind: q.Kind, Code: "resolver_error", Duration: resolveDuration})
-				return out, detailErr(ErrUnavailable, "resolver_unavailable", "", "")
+				return out, e
 			}
+			resolveDuration := time.Since(resolveStart)
 			if len(candidates) > 1 || (n != "" && !clean(n, 1024)) || (n != "" && (n == cursor.Lead || len(candidates) == 0)) {
 				s.observe(Event{RequestID: a.RequestID, Stage: StageContract, Kind: q.Kind, Code: "invalid_resolver_page", Duration: resolveDuration})
 				return out, detailErr(ErrUnavailable, "resolver_unavailable", "", "")
@@ -138,6 +154,22 @@ func (s Service) resolveQuery(ctx context.Context, p account.Principal, q Query,
 				if err = s.evaluate(ctx, p, "information-query."+domain+".read", scope, a, "domain_forbidden", domain, ""); err != nil {
 					return out, err
 				}
+			}
+		}
+		if a.Channel == "bot_group" {
+			joined, err := s.inGroup(ctx, candidate.Scope, candidate.Account)
+			if err != nil {
+				return out, err
+			}
+			if !joined {
+				if cursor.Candidate != "" {
+					return out, detailErr(ErrUnavailable, "candidate_changed", "", "")
+				}
+				if next == "" {
+					return out, nil
+				}
+				cursor.Lead = next
+				continue
 			}
 		}
 		if candidate.Label == nil {

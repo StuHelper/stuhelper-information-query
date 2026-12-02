@@ -40,7 +40,7 @@ func TestStrictHTTPAndTrustedIdentity(t *testing.T) {
 func TestHTTPEndpointsStatusCodesAndOpenAPIContract(t *testing.T) {
 	spec := loadOpenAPI(t)
 	// Verify contract validator catches null slices and invalid empty Scope fields.
-	if err := validateOpenAPIBytes(spec, "AuditPage", []byte(`{"items":[{"id":"1","actor":"a","request_id":"r","purpose":"p","scope":{"school":"s","group":"g","module":"m"},"channel":"admin","target_group":"","action":"query","result":"success","count":0,"targets":null,"fields":[],"basis":[],"created_at":"2026-11-18T00:00:00Z"}],"next_cursor":""}`)); err == nil {
+	if err := validateOpenAPIBytes(spec, "AuditPage", []byte(`{"items":[{"id":"1","actor":"a","request_id":"r","purpose":"investigation","scope":{"school":"s","group":"g","module":"m"},"channel":"admin","target_group":"","action":"query","result":"success","count":0,"targets":null,"fields":[],"basis":[],"created_at":"2026-11-18T00:00:00Z"}],"next_cursor":""}`)); err == nil {
 		t.Fatal("contract validator accepted null targets slice")
 	}
 	if err := validateOpenAPIBytes(spec, "Scope", []byte(`{"school":"","group":"*","module":"*"}`)); err == nil {
@@ -115,7 +115,7 @@ func TestHTTPEndpointsStatusCodesAndOpenAPIContract(t *testing.T) {
 		Value:   (account.Principal{Issuer: "issuer", Subject: "alice"}).Key(),
 		Scope:   sdk.Scope{School: "buaa", Group: "*", Module: "*"},
 		Domains: []sdk.QueryDomains{sdk.Profiles, sdk.Verification},
-		Purpose: "核查账号资料",
+		Purpose: sdk.PurposeInvestigation,
 		Limit:   20,
 	})
 	if err != nil {
@@ -129,7 +129,7 @@ func TestHTTPEndpointsStatusCodesAndOpenAPIContract(t *testing.T) {
 	// 2. 200 OK on /audit/query via generated SDK + strict OpenAPI validation.
 	aResp, err := client.QueryInformationAuditWithResponse(context.Background(), sdk.AuditFilter{
 		Scope:   sdk.Scope{School: "buaa", Group: "*", Module: "*"},
-		Purpose: "查阅审计记录",
+		Purpose: sdk.PurposeInvestigation,
 		Limit:   20,
 	})
 	if err != nil {
@@ -145,7 +145,7 @@ func TestHTTPEndpointsStatusCodesAndOpenAPIContract(t *testing.T) {
 	currentDelivery = iq.Delivery{Channel: "bot_group", Group: "group-1"}
 	botAuditResp, err := client.QueryInformationAuditWithResponse(context.Background(), sdk.AuditFilter{
 		Scope:   sdk.Scope{School: "buaa", Group: "*", Module: "*"},
-		Purpose: "机器人越权查审计",
+		Purpose: sdk.PurposeInvestigation,
 		Limit:   10,
 	})
 	if err != nil {
@@ -163,7 +163,7 @@ func TestHTTPEndpointsStatusCodesAndOpenAPIContract(t *testing.T) {
 		Value:   (account.Principal{Issuer: "issuer", Subject: "alice"}).Key(),
 		Scope:   sdk.Scope{School: "buaa", Group: "*", Module: "*"},
 		Domains: []sdk.QueryDomains{sdk.Billing},
-		Purpose: "无权查账务",
+		Purpose: sdk.PurposeInvestigation,
 		Limit:   10,
 	})
 	if err != nil {
@@ -181,7 +181,7 @@ func TestHTTPEndpointsStatusCodesAndOpenAPIContract(t *testing.T) {
 		Value:   (account.Principal{Issuer: "issuer", Subject: "alice"}).Key(),
 		Scope:   sdk.Scope{School: "buaa", Group: "*", Module: "*"},
 		Domains: []sdk.QueryDomains{sdk.Profiles},
-		Purpose: "匿名请求",
+		Purpose: sdk.PurposeInvestigation,
 		Limit:   10,
 	})
 	if err != nil {
@@ -200,7 +200,7 @@ func TestHTTPEndpointsStatusCodesAndOpenAPIContract(t *testing.T) {
 		Value:   (account.Principal{Issuer: "issuer", Subject: "alice"}).Key(),
 		Scope:   sdk.Scope{School: "buaa", Group: "*", Module: "*"},
 		Domains: []sdk.QueryDomains{sdk.Profiles},
-		Purpose: "审计离线",
+		Purpose: sdk.PurposeInvestigation,
 		Limit:   10,
 	})
 	if err != nil {
@@ -427,7 +427,7 @@ func TestStructuredErrorReasonsAndNoSecretEcho(t *testing.T) {
 			name:       "school required for student_id",
 			path:       "/api/v1/information-query/query",
 			delivery:   iq.Delivery{Channel: "admin"},
-			body:       `{"kind":"student_id","value":"SECRET-ID-2237","scope":{"school":"*","group":"*","module":"*"},"domains":["profiles"],"purpose":"check","limit":10}`,
+			body:       `{"kind":"student_id","value":"SECRET-ID-2237","scope":{"school":"*","group":"*","module":"*"},"domains":["profiles"],"purpose":"investigation","limit":10}`,
 			wantStatus: 400,
 			wantCode:   "invalid_request",
 			wantReason: sdk.ErrorReasonSchoolRequired,
@@ -436,7 +436,7 @@ func TestStructuredErrorReasonsAndNoSecretEcho(t *testing.T) {
 			name:       "domain forbidden reports blocked domain",
 			path:       "/api/v1/information-query/query",
 			delivery:   iq.Delivery{Channel: "admin"},
-			body:       `{"kind":"account","value":"` + (account.Principal{Issuer: "test", Subject: "SECRET-ACCOUNT"}).Key() + `","scope":{"school":"school-a","group":"*","module":"*"},"domains":["profiles","billing"],"purpose":"check","limit":10}`,
+			body:       `{"kind":"account","value":"` + (account.Principal{Issuer: "test", Subject: "SECRET-ACCOUNT"}).Key() + `","scope":{"school":"school-a","group":"*","module":"*"},"domains":["profiles","billing"],"purpose":"investigation","limit":10}`,
 			wantStatus: 403,
 			wantCode:   "forbidden",
 			wantReason: sdk.ErrorReasonDomainForbidden,
@@ -446,7 +446,7 @@ func TestStructuredErrorReasonsAndNoSecretEcho(t *testing.T) {
 			name:       "field forbidden reports domain and field",
 			path:       "/api/v1/information-query/query",
 			delivery:   iq.Delivery{Channel: "admin"},
-			body:       `{"kind":"account","value":"` + (account.Principal{Issuer: "test", Subject: "SECRET-ACCOUNT"}).Key() + `","scope":{"school":"school-a","group":"*","module":"*"},"domains":["profiles"],"fields":["document"],"purpose":"check","limit":10}`,
+			body:       `{"kind":"account","value":"` + (account.Principal{Issuer: "test", Subject: "SECRET-ACCOUNT"}).Key() + `","scope":{"school":"school-a","group":"*","module":"*"},"domains":["profiles"],"fields":["document"],"purpose":"investigation","limit":10}`,
 			wantStatus: 403,
 			wantCode:   "forbidden",
 			wantReason: sdk.ErrorReasonFieldForbidden,
@@ -457,7 +457,7 @@ func TestStructuredErrorReasonsAndNoSecretEcho(t *testing.T) {
 			name:       "bot disabled reason",
 			path:       "/api/v1/information-query/query",
 			delivery:   iq.Delivery{Channel: "bot_group", Group: "chat-1"},
-			body:       `{"kind":"account","value":"` + (account.Principal{Issuer: "test", Subject: "SECRET-ACCOUNT"}).Key() + `","scope":{"school":"school-a","group":"*","module":"*"},"domains":["profiles"],"purpose":"check","limit":10}`,
+			body:       `{"kind":"account","value":"` + (account.Principal{Issuer: "test", Subject: "SECRET-ACCOUNT"}).Key() + `","scope":{"school":"school-a","group":"*","module":"*"},"domains":["profiles"],"purpose":"investigation","limit":10}`,
 			wantStatus: 403,
 			wantCode:   "forbidden",
 			wantReason: sdk.ErrorReasonBotDisabled,
@@ -466,7 +466,7 @@ func TestStructuredErrorReasonsAndNoSecretEcho(t *testing.T) {
 			name:       "audit channel forbidden for bot",
 			path:       "/api/v1/information-query/audit/query",
 			delivery:   iq.Delivery{Channel: "bot_group", Group: "chat-1"},
-			body:       `{"scope":{"school":"school-a","group":"*","module":"*"},"purpose":"audit","after":"","limit":10}`,
+			body:       `{"scope":{"school":"school-a","group":"*","module":"*"},"purpose":"investigation","after":"","limit":10}`,
 			wantStatus: 403,
 			wantCode:   "forbidden",
 			wantReason: sdk.ErrorReasonChannelForbidden,
@@ -475,7 +475,7 @@ func TestStructuredErrorReasonsAndNoSecretEcho(t *testing.T) {
 			name:       "missing resolver reports resolver_unavailable",
 			path:       "/api/v1/information-query/query",
 			delivery:   iq.Delivery{Channel: "admin"},
-			body:       `{"kind":"name","value":"SECRET-NAME","scope":{"school":"school-a","group":"*","module":"*"},"domains":["profiles"],"purpose":"check","limit":10}`,
+			body:       `{"kind":"name","value":"SECRET-NAME","scope":{"school":"school-a","group":"*","module":"*"},"domains":["profiles"],"purpose":"investigation","limit":10}`,
 			wantStatus: 503,
 			wantCode:   "unavailable",
 			wantReason: sdk.ErrorReasonResolverUnavailable,
@@ -611,7 +611,7 @@ func TestAuditFilterOptionalAfterInSDK(t *testing.T) {
 	// After is omitted (nil) on first-page SDK calls.
 	resp, err := client.QueryInformationAuditWithResponse(context.Background(), sdk.AuditFilter{
 		Scope:   sdk.Scope{School: "buaa", Group: "*", Module: "*"},
-		Purpose: "first-page without explicit after",
+		Purpose: sdk.PurposeInvestigation,
 		Limit:   20,
 	})
 	if err != nil {
@@ -641,7 +641,7 @@ func TestBatchPreviewHTTPRejectsSensitiveFieldsAndSupportsSDK(t *testing.T) {
 	}
 	// Passing fields in /preview must be rejected with 400.
 	w := httptest.NewRecorder()
-	req := httptest.NewRequest("POST", "/api/v1/information-query/preview", strings.NewReader(`{"kind":"account","values":["issuer:u1"],"scope":{"school":"buaa","group":"*","module":"*"},"domains":["profiles"],"fields":["identity"],"purpose":"batch"}`))
+	req := httptest.NewRequest("POST", "/api/v1/information-query/preview", strings.NewReader(`{"kind":"account","values":["issuer:u1"],"scope":{"school":"buaa","group":"*","module":"*"},"domains":["profiles"],"fields":["identity"]}`))
 	req.Header.Set("Content-Type", "application/json")
 	h.ServeHTTP(w, req)
 	if w.Code != 400 {
@@ -660,7 +660,6 @@ func TestBatchPreviewHTTPRejectsSensitiveFieldsAndSupportsSDK(t *testing.T) {
 		Values:  leads,
 		Scope:   sdk.Scope{School: "buaa", Group: "*", Module: "*"},
 		Domains: []sdk.BatchPreviewRequestDomains{sdk.BatchPreviewRequestDomainsProfiles},
-		Purpose: "批量核对",
 	})
 	if err != nil {
 		t.Fatal(err)

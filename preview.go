@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -24,7 +23,8 @@ const (
 // Preview returns the initiating admin's submitted leads with masked candidate
 // metadata and bounded per-domain counts after the batch audit commits.
 func (s Service) Preview(ctx context.Context, p account.Principal, id string, d Delivery, q BatchQuery) (out BatchPreviewResult, err error) {
-	a := s.start(p, id, batchPreviewPurpose, "batch.preview", q.Scope, d)
+	a := s.start(p, id, "batch.preview", q.Scope, d)
+	a.Purpose = batchPreviewPurpose
 	a.LeadKind = q.Kind
 	defer func() {
 		if err != nil {
@@ -41,7 +41,7 @@ func (s Service) Preview(ctx context.Context, p account.Principal, id string, d 
 	if !p.Valid() {
 		return out, ErrUnauthenticated
 	}
-	if !clean(id, 128) || !cleanText(q.Purpose, 512) || !scopeOK(q.Scope) || !validDelivery(d) || !selection(q.Domains, domains, 1) || !slices.Contains(kinds, q.Kind) {
+	if !clean(id, 128) || !scopeOK(q.Scope) || !validDelivery(d) || !selection(q.Domains, domains, 1) || !slices.Contains(kinds, q.Kind) {
 		return out, ErrInvalid
 	}
 	if (q.Kind == "student_id" || q.Kind == "staff_id") && q.Scope.School == "*" {
@@ -57,16 +57,14 @@ func (s Service) Preview(ctx context.Context, p account.Principal, id string, d 
 		}
 		seenValues[v] = true
 	}
-	// Forward a fixed purpose so free text cannot persist in provider audit.
-	q.Purpose = batchPreviewPurpose
 	values, _ := json.Marshal(q.Values)
 	// The domain prefix separates audit digests from continuation signatures.
 	digestInput := append([]byte("information-query/batch-preview/v1\x00"+id+"\x00"+q.Kind+"\x00"), values...)
 	a.LeadDigest = hex.EncodeToString(s.keyedDigest(digestInput))
-	ctx = context.WithValue(ctx, batchPreviewAuditKey{}, true)
+	ctx = withAuditPurpose(ctx, a)
 	// Batch preview is restricted to the admin channel and requires independent batch capability.
 	if d.Channel != "admin" {
-		return out, ErrForbidden
+		return out, detailErr(ErrForbidden, "channel_forbidden", "", "")
 	}
 	if s.Auth != nil {
 		s.Auth = queryAuthorizer{source: s.Auth, allowed: make(map[permission]bool)}
@@ -97,9 +95,6 @@ func (s Service) Preview(ctx context.Context, p account.Principal, id string, d 
 			out.UnavailableDomains = append(out.UnavailableDomains, domain)
 		}
 	}
-	if q.Kind != "account" && s.Resolvers[q.Kind] == nil {
-		return BatchPreviewResult{}, ErrUnavailable
-	}
 
 	totalCandidates := 0
 	recordBudget := maxBatchRecordBudget
@@ -128,23 +123,19 @@ func (s Service) Preview(ctx context.Context, p account.Principal, id string, d 
 				Label:     []Field{},
 			}}
 		} else {
-			resolver := s.Resolvers[q.Kind]
 			limit := min(maxBatchCandidatesPerLead+1, maxBatchTotalCandidates-totalCandidates+1)
 			if limit > 50 {
 				limit = 50
 			}
-			resolved, next, e := resolver.Resolve(ctx, p, Lead{
+			resolved, next, e := s.resolveLead(ctx, p, Lead{
 				Kind:    q.Kind,
 				Value:   val,
 				Scope:   q.Scope,
-				Purpose: q.Purpose,
+				Purpose: batchPreviewPurpose,
 				Limit:   limit,
-			})
+			}, a.RequestID)
 			if e != nil {
-				if errors.Is(e, ErrForbidden) || errors.Is(e, ErrUnauthenticated) {
-					return BatchPreviewResult{}, e
-				}
-				return BatchPreviewResult{}, ErrUnavailable
+				return BatchPreviewResult{}, e
 			}
 			if len(resolved) > limit || (next != "" && !clean(next, 1024)) || (next != "" && len(resolved) == 0) {
 				return BatchPreviewResult{}, ErrUnavailable
@@ -234,15 +225,13 @@ func (s Service) summarizeCandidateDomains(ctx context.Context, p account.Princi
 			Scope:   domainScope,
 			Domains: []string{domain},
 			Fields:  []string{},
-			Purpose: q.Purpose,
+			Purpose: batchPreviewPurpose,
 			Limit:   probeLimit,
 		}
+		callStart := time.Now()
 		records, e := provider.Query(ctx, p, pq)
 		if e != nil {
-			if errors.Is(e, ErrForbidden) || errors.Is(e, ErrUnauthenticated) {
-				return nil, used, false, e
-			}
-			return nil, used, false, ErrUnavailable
+			return nil, used, false, s.providerQueryError(e, a.RequestID, domain, q.Kind, time.Since(callStart))
 		}
 		if len(records) > probeLimit {
 			return nil, used, false, ErrUnavailable

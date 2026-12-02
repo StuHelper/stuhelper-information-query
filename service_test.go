@@ -62,7 +62,7 @@ func fixture() (*iq.Service, *repo, *auth, *provider, iq.Query) {
 	a := &auth{caps: map[string]bool{"information-query.profiles.read": true}, scope: scope}
 	p := &provider{items: []iq.Record{{ID: "profiles:1", Subject: (account.Principal{Issuer: "test", Subject: "user"}).Key(), Scope: scope, Source: "qq-binding", Current: true, ChangedAt: time.Now(), Fields: []iq.Field{{Name: "name", Category: "identity", Value: "同名"}, {Name: "qq", Category: "identity", Value: "123456789"}, {Name: "document", Category: "document", Value: "private-document"}, {Name: "material", Category: "material", Value: "private-material"}, {Name: "refund_payee", Category: "refund_payee", Value: "private-refund"}}}}}
 	s := &iq.Service{Auth: a, Repo: r, Providers: map[string]iq.Provider{"profiles": p}}
-	q := iq.Query{Kind: "account", Value: (account.Principal{Issuer: "test", Subject: "user"}).Key(), Scope: scope, Domains: []string{"profiles"}, Fields: []string{}, Purpose: "业务核查", Limit: 20}
+	q := iq.Query{Kind: "account", Value: (account.Principal{Issuer: "test", Subject: "user"}).Key(), Scope: scope, Domains: []string{"profiles"}, Fields: []string{}, Purpose: "investigation", Limit: 20}
 	return s, r, a, p, q
 }
 func run(s *iq.Service, q iq.Query) (iq.Result, error) {
@@ -142,7 +142,8 @@ func TestSensitiveMaskAuditAndFailure(t *testing.T) {
 }
 func TestBotDefaultAndGroupDelivery(t *testing.T) {
 	s, r, a, _, q := fixture()
-	d := iq.Delivery{Channel: "bot_group", Group: "chat-1"}
+	s.GroupMember = func(context.Context, string, string, string) (bool, error) { return true, nil }
+	d := iq.Delivery{Channel: "bot_group", Group: q.Scope.Group}
 	if _, e := s.Query(context.Background(), actor, "r", d, q); !errors.Is(e, iq.ErrForbidden) {
 		t.Fatal(e)
 	}
@@ -153,7 +154,7 @@ func TestBotDefaultAndGroupDelivery(t *testing.T) {
 	a.caps["information-query.bot"] = true
 	out, e := s.Query(context.Background(), actor, "r", d, q)
 	last := r.records[len(r.records)-1]
-	if e != nil || recordCount(out) != 1 || last.Channel != "bot_group" || last.TargetGroup != "chat-1" {
+	if e != nil || recordCount(out) != 1 || last.Channel != "bot_group" || last.TargetGroup != d.Group {
 		t.Fatal(e)
 	}
 	a.caps["information-query.bot"] = false
@@ -161,9 +162,107 @@ func TestBotDefaultAndGroupDelivery(t *testing.T) {
 		t.Fatal("revocation", e)
 	}
 }
+func TestBotGroupDeniesSensitiveFieldsAndOtherScopes(t *testing.T) {
+	s, r, a, provider, q := fixture()
+	a.platform = true
+	s.BotEnabled = true
+	s.GroupMember = func(context.Context, string, string, string) (bool, error) { return true, nil }
+	d := iq.Delivery{Channel: "bot_group", Group: q.Scope.Group}
+	ctx := context.Background()
+
+	for _, f := range []string{"identity", "document", "material", "refund_payee"} {
+		t.Run(f, func(t *testing.T) {
+			q.Fields = []string{f}
+			out, err := s.Query(ctx, actor, "group-sensitive", d, q)
+			if !errors.Is(err, iq.ErrForbidden) || len(out.Groups) != 0 || provider.calls != 0 {
+				t.Fatalf("group expansion: served %d groups, called provider %d times, error %v", len(out.Groups), provider.calls, err)
+			}
+			audit := r.records[len(r.records)-1]
+			body, err := json.Marshal(audit)
+			if err != nil || audit.Result != "denied" || audit.TargetGroup != d.Group || !strings.Contains(string(body), `"reason":"group_sensitive_forbidden"`) {
+				t.Fatalf("incomplete denial audit: %s (%v)", body, err)
+			}
+		})
+	}
+	q.Fields = nil
+	for _, otherGroup := range []string{"*", "another-group"} {
+		q.Scope.Group = otherGroup
+		out, err := s.Query(ctx, actor, "group-scope", d, q)
+		if !errors.Is(err, iq.ErrForbidden) || len(out.Groups) != 0 {
+			t.Fatalf("group scope %s: served %d groups, error %v", otherGroup, len(out.Groups), err)
+		}
+		if _, err := s.Capabilities(ctx, actor, d, iq.CapabilitiesRequest{Scope: &q.Scope}); !errors.Is(err, iq.ErrForbidden) {
+			t.Fatalf("group scope %s was admitted by preflight: %v", otherGroup, err)
+		}
+	}
+
+	q.Scope.Group = d.Group
+	caps, err := s.Capabilities(ctx, actor, d, iq.CapabilitiesRequest{Scope: &q.Scope})
+	if err != nil || len(caps.AllowedFieldsByDomain["profiles"]) != 0 {
+		t.Fatalf("group preflight advertised sensitive fields: %+v %v", caps, err)
+	}
+	out, err := s.Query(ctx, actor, "group-masked", d, q)
+	if err != nil || recordCount(out) != 1 {
+		t.Fatalf("group-scoped masked query failed: %v", err)
+	}
+	for _, f := range out.Groups[0].Items[0].Fields {
+		if f.Category != "identity" || f.Value != "***" || !f.Masked {
+			t.Fatal("group received a sensitive value")
+		}
+	}
+	q.Fields = []string{"document"}
+	out, err = run(s, q)
+	if err != nil || recordCount(out) != 1 || !slices.ContainsFunc(out.Groups[0].Items[0].Fields, func(f iq.Field) bool {
+		return f.Category == "document" && !f.Masked
+	}) {
+		t.Fatalf("authorized Admin lost document view: %v", err)
+	}
+}
+
+func TestBotGroupUsesCurrentAudience(t *testing.T) {
+	s, r, a, provider, q := fixture()
+	a.platform = true
+	s.BotEnabled = true
+	delivery := iq.Delivery{Channel: "bot_group", Group: q.Scope.Group}
+	ctx := context.Background()
+	members := map[string]bool{actor.Key(): true}
+	s.GroupMember = func(_ context.Context, group, school, owner string) (bool, error) {
+		if group != q.Scope.Group || school != q.Scope.School {
+			t.Fatalf("membership lookup used another range: %s / %s", school, group)
+		}
+		return members[owner], nil
+	}
+
+	out, err := s.Query(ctx, actor, "outsider", delivery, q)
+	if err != nil || len(out.Groups) != 0 || provider.calls != 0 || len(r.records[0].Targets) != 0 {
+		t.Fatalf("non-member exposed: groups=%d calls=%d error=%v", len(out.Groups), provider.calls, err)
+	}
+	members[q.Value] = true
+	if out, err = s.Query(ctx, actor, "joined", delivery, q); err != nil || recordCount(out) != 1 {
+		t.Fatalf("joined member unavailable: records=%d error=%v", recordCount(out), err)
+	}
+	delete(members, actor.Key())
+	if out, err = s.Query(ctx, actor, "former-member", delivery, q); !errors.Is(err, iq.ErrForbidden) || len(out.Groups) != 0 {
+		t.Fatalf("former requester was admitted: groups=%d error=%v", len(out.Groups), err)
+	}
+	if got := r.records[len(r.records)-1].Reason; got != "group_scope_forbidden" {
+		t.Fatalf("denial audit reason=%q", got)
+	}
+	if _, err := s.Capabilities(ctx, actor, delivery, iq.CapabilitiesRequest{Scope: &q.Scope}); !errors.Is(err, iq.ErrForbidden) {
+		t.Fatalf("former requester passed preflight: %v", err)
+	}
+	s.GroupMember = nil
+	if out, err = s.Query(ctx, actor, "no-membership-source", delivery, q); !errors.Is(err, iq.ErrUnavailable) || len(out.Groups) != 0 {
+		t.Fatalf("missing membership source disclosed a result: groups=%d error=%v", len(out.Groups), err)
+	}
+	if got := r.records[len(r.records)-1].Reason; got != "group_unavailable" {
+		t.Fatalf("missing membership audit reason=%q", got)
+	}
+}
+
 func TestAuditIndependentAndUnavailableProvider(t *testing.T) {
 	s, r, a, _, q := fixture()
-	f := iq.AuditFilter{Scope: scope, Purpose: "审计核查", Limit: 10}
+	f := iq.AuditFilter{Scope: scope, Purpose: "investigation", Limit: 10}
 	if _, e := s.Audit(context.Background(), actor, "r", f); !errors.Is(e, iq.ErrForbidden) {
 		t.Fatal(e)
 	}
@@ -173,10 +272,10 @@ func TestAuditIndependentAndUnavailableProvider(t *testing.T) {
 	}
 	from := time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC)
 	until := from.Add(-time.Second)
-	if _, e := s.Audit(context.Background(), actor, "r", iq.AuditFilter{Scope: scope, Purpose: "审计核查", Limit: 10, CreatedFrom: &from, CreatedUntil: &until}); !errors.Is(e, iq.ErrInvalid) {
+	if _, e := s.Audit(context.Background(), actor, "r", iq.AuditFilter{Scope: scope, Purpose: "investigation", Limit: 10, CreatedFrom: &from, CreatedUntil: &until}); !errors.Is(e, iq.ErrInvalid) {
 		t.Fatal("inverted time range accepted", e)
 	}
-	if _, e := s.Audit(context.Background(), actor, "r", iq.AuditFilter{Scope: scope, Purpose: "审计核查", Limit: 10, Target: "bad\nvalue"}); !errors.Is(e, iq.ErrInvalid) {
+	if _, e := s.Audit(context.Background(), actor, "r", iq.AuditFilter{Scope: scope, Purpose: "investigation", Limit: 10, Target: "bad\nvalue"}); !errors.Is(e, iq.ErrInvalid) {
 		t.Fatal("control character in filter accepted", e)
 	}
 	s.Providers = nil
@@ -231,24 +330,34 @@ func recordCount(out iq.Result) int {
 	return n
 }
 
-func TestUnicodeMultilinePurposeAndControlChars(t *testing.T) {
-	s, _, a, _, q := fixture()
-	a.caps["information-query.audit.read"] = true
-	q.Purpose = strings.Repeat("核", 300) + "\n工单说明\t第二行"
-	if _, e := run(s, q); e != nil {
-		t.Fatalf("expected 309-rune multiline CJK purpose to succeed, got %v", e)
+func TestStructuredPurposeAndExternalTicket(t *testing.T) {
+	s, r, auth, _, q := fixture()
+	auth.caps["information-query.audit.read"] = true
+	q.TicketReference = "OPS-1234"
+	if _, err := run(s, q); err != nil {
+		t.Fatal("valid query purpose", err)
 	}
-	f := iq.AuditFilter{Scope: scope, Purpose: q.Purpose, Limit: 10}
-	if _, e := s.Audit(context.Background(), actor, "audit-req", f); e != nil {
-		t.Fatalf("expected multiline CJK audit purpose to succeed, got %v", e)
+	filter := iq.AuditFilter{Scope: scope, Purpose: "compliance", TicketReference: "AUD-5678", Limit: 10}
+	if _, err := s.Audit(context.Background(), actor, "audit", filter); err != nil {
+		t.Fatal("valid audit purpose", err)
 	}
-	q.Purpose = strings.Repeat("核", 513)
-	if _, e := run(s, q); !errors.Is(e, iq.ErrInvalid) {
-		t.Fatalf("expected 513-rune purpose to return ErrInvalid, got %v", e)
+	if len(r.records) != 2 || r.records[0].Purpose != "investigation" || r.records[0].TicketReference != "OPS-1234" ||
+		r.records[1].Purpose != "compliance" || r.records[1].TicketReference != "AUD-5678" {
+		t.Fatal("audit did not retain structured reasons")
 	}
-	q.Purpose = "工单\x00注入"
-	if _, e := run(s, q); !errors.Is(e, iq.ErrInvalid) {
-		t.Fatalf("expected NUL byte in purpose to return ErrInvalid, got %v", e)
+	for _, code := range []string{"ops-123", "123456", "OPS-0", "OPS-00001", "OPS-123 explanation", "OPS-123\n", "工单-12"} {
+		q.TicketReference = code
+		if _, err := run(s, q); !errors.Is(err, iq.ErrInvalid) {
+			t.Errorf("accepted invalid work-item identifier %q: %v", code, err)
+		}
+		last := r.records[len(r.records)-1]
+		if last.TicketReference != "" || last.Purpose != "" || last.Reason != "invalid_parameter" {
+			t.Error("invalid work-item identifier was not scrubbed from the rejection")
+		}
+	}
+	q.Kind, q.Value, q.TicketReference = "student_id", "OPS-1234", "OPS-1234"
+	if _, err := run(s, q); !errors.Is(err, iq.ErrInvalid) {
+		t.Fatal("accepted the raw lead as external ticket reference", err)
 	}
 }
 
@@ -398,8 +507,8 @@ func TestOperatorCapabilitiesPreflight(t *testing.T) {
 	if len(caps.AllowedDomains) != 1 || caps.AllowedDomains[0] != "profiles" {
 		t.Fatalf("unexpected allowed domains: %+v", caps.AllowedDomains)
 	}
-	if len(caps.AllowedFields) != 1 || caps.AllowedFields[0] != "identity" {
-		t.Fatalf("unexpected allowed fields: %+v", caps.AllowedFields)
+	if !slices.Equal(caps.AllowedFieldsByDomain["profiles"], []string{"identity"}) {
+		t.Fatalf("unexpected allowed fields: %+v", caps.AllowedFieldsByDomain)
 	}
 	if len(caps.AvailableDomains) != 1 || caps.AvailableDomains[0] != "profiles" {
 		t.Fatalf("unexpected available domains: %+v", caps.AvailableDomains)
@@ -416,8 +525,8 @@ func TestOperatorCapabilitiesPreflight(t *testing.T) {
 		Value:   query.Value,
 		Scope:   evalScope,
 		Domains: caps.AllowedDomains,
-		Fields:  caps.AllowedFields,
-		Purpose: "preflight-verified",
+		Fields:  caps.AllowedFieldsByDomain["profiles"],
+		Purpose: "investigation",
 		Limit:   10,
 	})
 	if err != nil || recordCount(out) != 1 {
@@ -454,7 +563,7 @@ func TestCatalogRequiresOwnAccountInSpecificSchool(t *testing.T) {
 			if !errors.Is(err, iq.ErrForbidden) || !errors.As(err, &detail) || detail.Reason != "catalog_self_only" || detail.Domain != "catalog" || len(result.Groups) != 0 || provider.calls != 0 || len(audit.records) != 1 {
 				t.Fatalf("unexpected catalog rejection: result groups=%d err=%v audit=%d", len(result.Groups), err, len(audit.records))
 			}
-			preview, err := s.Preview(context.Background(), actor, "batch-catalog", iq.Delivery{Channel: "admin"}, iq.BatchQuery{Kind: q.Kind, Values: []string{q.Value}, Scope: q.Scope, Domains: q.Domains, Purpose: "synthetic batch"})
+			preview, err := s.Preview(context.Background(), actor, "batch-catalog", iq.Delivery{Channel: "admin"}, iq.BatchQuery{Kind: q.Kind, Values: []string{q.Value}, Scope: q.Scope, Domains: q.Domains})
 			if !errors.Is(err, iq.ErrForbidden) || !errors.As(err, &detail) || detail.Reason != "catalog_self_only" || len(preview.Entries) != 0 || len(audit.records) != 2 {
 				t.Fatalf("unexpected preview result: %v", err)
 			}

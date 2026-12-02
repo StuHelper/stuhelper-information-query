@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "StuHelper Information Query",
-    "version": "0.3.0"
+    "version": "0.4.0"
   },
   "paths": {
     "/api/v1/information-query/query": {
@@ -51,7 +51,7 @@
             }
           },
           "403": {
-            "description": "Forbidden. When an installed catalog provider is explicitly requested outside the caller’s own account and a specified school with group *, the reason is catalog_self_only and the domain is catalog. No partial results are returned.",
+            "description": "Forbidden. When an installed catalog provider is explicitly requested outside the caller’s own account and a specified school with group *, the reason is catalog_self_only and the domain is catalog. No partial results are returned. In a bot group, a different group scope or an explicit sensitive-field request is rejected and audited.",
             "content": {
               "application/json": {
                 "schema": {
@@ -455,14 +455,13 @@
                 "refund_payee"
               ]
             },
-            "description": "Sensitive categories explicitly requested and checked against the caller's permissions. Names, student IDs, phone numbers, and QQ numbers are masked by default. Full identity values require requesting identity and passing both authorization and audit."
+            "description": "Sensitive categories require the caller's permission and committed audit. Group delivery rejects all categories and requires the scope to match the authenticated conversation."
           },
           "purpose": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 512,
-            "pattern": "^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f]*$",
-            "description": "Up to 512 Unicode code points. Line breaks and tabs are allowed."
+            "$ref": "#/components/schemas/Purpose"
+          },
+          "ticket_reference": {
+            "$ref": "#/components/schemas/TicketReference"
           },
           "limit": {
             "type": "integer",
@@ -606,29 +605,7 @@
             "type": "string"
           },
           "reason": {
-            "type": "string",
-            "enum": [
-              "invalid_parameter",
-              "invalid_scope",
-              "school_required",
-              "invalid_account_key",
-              "cursor_mismatch",
-              "candidate_changed",
-              "payload_too_large",
-              "bot_disabled",
-              "bot_forbidden",
-              "channel_forbidden",
-              "domain_forbidden",
-              "field_forbidden",
-              "audit_forbidden",
-              "unauthenticated",
-              "auth_unavailable",
-              "resolver_unavailable",
-              "provider_unavailable",
-              "audit_unavailable",
-              "catalog_self_only"
-            ],
-            "description": "Machine-readable failure cause for localized recovery guidance."
+            "$ref": "#/components/schemas/ErrorReason"
           },
           "domain": {
             "type": "string",
@@ -675,11 +652,10 @@
             "$ref": "#/components/schemas/Scope"
           },
           "purpose": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 512,
-            "pattern": "^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f]*$",
-            "description": "Up to 512 Unicode code points. Line breaks and tabs are allowed. Recorded as the reason for inspection, separate from search filters."
+            "$ref": "#/components/schemas/Purpose"
+          },
+          "ticket_reference": {
+            "$ref": "#/components/schemas/TicketReference"
           },
           "after": {
             "type": "string",
@@ -703,18 +679,38 @@
           },
           "action": {
             "type": "string",
-            "maxLength": 128,
-            "description": "Optional audit action filter."
+            "description": "Optional audit action filter.",
+            "enum": [
+              "query",
+              "query.rejected",
+              "audit.query",
+              "audit.rejected",
+              "provider.query",
+              "batch.preview",
+              "unknown"
+            ]
           },
           "result": {
             "type": "string",
-            "maxLength": 128,
-            "description": "Optional execution result filter."
+            "description": "Optional execution result filter.",
+            "enum": [
+              "success",
+              "denied",
+              "invalid_request",
+              "unauthenticated",
+              "unavailable",
+              "unknown"
+            ]
           },
           "channel": {
             "type": "string",
-            "maxLength": 128,
-            "description": "Optional delivery channel filter."
+            "description": "Optional delivery channel filter.",
+            "enum": [
+              "admin",
+              "bot_private",
+              "bot_group",
+              "unknown"
+            ]
           },
           "created_from": {
             "type": "string",
@@ -747,7 +743,15 @@
             "type": "string"
           },
           "purpose": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "support",
+              "moderation",
+              "investigation",
+              "compliance",
+              "batch_preview"
+            ],
+            "description": "Structured audit purpose. Batch preview uses a fixed purpose. An entry without a validated category omits this field."
           },
           "scope": {
             "$ref": "#/components/schemas/Scope"
@@ -840,13 +844,18 @@
           "created_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "ticket_reference": {
+            "$ref": "#/components/schemas/TicketReference"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ErrorReason"
           }
         },
         "required": [
           "id",
           "actor",
           "request_id",
-          "purpose",
           "scope",
           "channel",
           "target_group",
@@ -982,25 +991,22 @@
             },
             "description": "Domains authorized for the current principal within the evaluated scope."
           },
-          "allowed_fields": {
-            "type": "array",
-            "uniqueItems": true,
-            "items": {
-              "type": "string",
-              "enum": [
-                "identity",
-                "document",
-                "material",
-                "refund_payee"
-              ],
-              "x-enum-varnames": [
-                "CapabilitiesAllowedFieldsIdentity",
-                "CapabilitiesAllowedFieldsDocument",
-                "CapabilitiesAllowedFieldsMaterial",
-                "CapabilitiesAllowedFieldsRefundPayee"
-              ]
+          "allowed_fields_by_domain": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "enum": [
+                  "identity",
+                  "document",
+                  "material",
+                  "refund_payee"
+                ]
+              }
             },
-            "description": "Sensitive field categories authorized for the current principal across the evaluated scope."
+            "description": "For each allowed domain, the sensitive categories the current principal may request in this scope. For multiple selected domains, use the common categories. Group channels receive empty arrays."
           },
           "available_domains": {
             "type": "array",
@@ -1062,7 +1068,7 @@
         "required": [
           "scope",
           "allowed_domains",
-          "allowed_fields",
+          "allowed_fields_by_domain",
           "available_domains",
           "available_kinds",
           "audit_readable",
@@ -1131,21 +1137,15 @@
                 "BatchPreviewRequestDomainsGroups"
               ]
             }
-          },
-          "purpose": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 512,
-            "description": "Required operator input. Preview uses a fixed audit purpose to keep free text out of audit storage."
           }
         },
         "required": [
           "kind",
           "values",
           "scope",
-          "domains",
-          "purpose"
-        ]
+          "domains"
+        ],
+        "description": "The JSON request body is limited to 80 KiB, including JSON escapes. The server records a fixed batch-preview purpose."
       },
       "DomainSummary": {
         "type": "object",
@@ -1277,6 +1277,51 @@
           "unavailable_domains",
           "truncated"
         ]
+      },
+      "Purpose": {
+        "type": "string",
+        "enum": [
+          "support",
+          "moderation",
+          "investigation",
+          "compliance"
+        ],
+        "description": "Structured reason for the authorized query or audit review."
+      },
+      "TicketReference": {
+        "type": "string",
+        "pattern": "^[A-Z][A-Z0-9]{1,15}-[1-9][0-9]{0,18}$",
+        "maxLength": 36,
+        "description": "External work item identifier, for example OPS-1234. Use the assigned case identifier without query values or notes."
+      },
+      "ErrorReason": {
+        "type": "string",
+        "enum": [
+          "invalid_parameter",
+          "invalid_scope",
+          "school_required",
+          "invalid_account_key",
+          "cursor_mismatch",
+          "candidate_changed",
+          "payload_too_large",
+          "bot_disabled",
+          "bot_forbidden",
+          "channel_forbidden",
+          "domain_forbidden",
+          "field_forbidden",
+          "audit_forbidden",
+          "unauthenticated",
+          "auth_unavailable",
+          "resolver_unavailable",
+          "provider_unavailable",
+          "audit_unavailable",
+          "catalog_self_only",
+          "group_sensitive_forbidden",
+          "group_scope_forbidden",
+          "group_unavailable",
+          "invalid_lead"
+        ],
+        "description": "Machine-readable failure cause for localized recovery guidance."
       }
     },
     "securitySchemes": {

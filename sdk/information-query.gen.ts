@@ -91,10 +91,10 @@ export interface components {
             value: string;
             scope: components["schemas"]["Scope"];
             domains: ("profiles" | "verification" | "catalog" | "reviews" | "resources" | "billing" | "groups")[];
-            /** @description Sensitive categories explicitly requested and checked against the caller's permissions. Names, student IDs, phone numbers, and QQ numbers are masked by default. Full identity values require requesting identity and passing both authorization and audit. */
+            /** @description Sensitive categories require the caller's permission and committed audit. Group delivery rejects all categories and requires the scope to match the authenticated conversation. */
             fields?: ("identity" | "document" | "material" | "refund_payee")[];
-            /** @description Up to 512 Unicode code points. Line breaks and tabs are allowed. */
-            purpose: string;
+            purpose: components["schemas"]["Purpose"];
+            ticket_reference?: components["schemas"]["TicketReference"];
             /** @description Total returned domain records, across all candidate groups. Candidate groups are capped at 50; processing budget may produce a shorter page. */
             limit: number;
             /** @description Opaque composite continuation for candidate and domain records; reuse only with the same query and principal. Stable exclusive pagination for unchanged source facts. Each request processes at most 50 candidates and 100 returned domain records; a short page can have a continuation. The server authenticates the cursor. Restart from page one if it is invalid. Field and domain selection order is insignificant. */
@@ -125,11 +125,7 @@ export interface components {
         };
         Error: {
             code: string;
-            /**
-             * @description Machine-readable failure cause for localized recovery guidance.
-             * @enum {string}
-             */
-            reason?: "invalid_parameter" | "invalid_scope" | "school_required" | "invalid_account_key" | "cursor_mismatch" | "candidate_changed" | "payload_too_large" | "bot_disabled" | "bot_forbidden" | "channel_forbidden" | "domain_forbidden" | "field_forbidden" | "audit_forbidden" | "unauthenticated" | "auth_unavailable" | "resolver_unavailable" | "provider_unavailable" | "audit_unavailable" | "catalog_self_only";
+            reason?: components["schemas"]["ErrorReason"];
             /**
              * @description Affected business domain when a domain check or provider failed; never echoes query values.
              * @enum {string}
@@ -143,8 +139,8 @@ export interface components {
         };
         AuditFilter: {
             scope: components["schemas"]["Scope"];
-            /** @description Up to 512 Unicode code points. Line breaks and tabs are allowed. Recorded as the reason for inspection, separate from search filters. */
-            purpose: string;
+            purpose: components["schemas"]["Purpose"];
+            ticket_reference?: components["schemas"]["TicketReference"];
             /** @description Omitted or empty starts at the newest audit ID. Continue toward older IDs using the exclusive next_cursor from the previous page. */
             after?: string;
             limit: number;
@@ -152,12 +148,21 @@ export interface components {
             actor?: string;
             /** @description Optional target account key matched against recorded audit targets. */
             target?: string;
-            /** @description Optional audit action filter. */
-            action?: string;
-            /** @description Optional execution result filter. */
-            result?: string;
-            /** @description Optional delivery channel filter. */
-            channel?: string;
+            /**
+             * @description Optional audit action filter.
+             * @enum {string}
+             */
+            action?: "query" | "query.rejected" | "audit.query" | "audit.rejected" | "provider.query" | "batch.preview" | "unknown";
+            /**
+             * @description Optional execution result filter.
+             * @enum {string}
+             */
+            result?: "success" | "denied" | "invalid_request" | "unauthenticated" | "unavailable" | "unknown";
+            /**
+             * @description Optional delivery channel filter.
+             * @enum {string}
+             */
+            channel?: "admin" | "bot_private" | "bot_group" | "unknown";
             /**
              * Format: date-time
              * @description Optional inclusive lower bound on audit creation time.
@@ -173,7 +178,11 @@ export interface components {
             id: string;
             actor: string;
             request_id: string;
-            purpose: string;
+            /**
+             * @description Structured audit purpose. Batch preview uses a fixed purpose. An entry without a validated category omits this field.
+             * @enum {string}
+             */
+            purpose?: "support" | "moderation" | "investigation" | "compliance" | "batch_preview";
             scope: components["schemas"]["Scope"];
             /** @enum {string} */
             channel: "admin" | "bot_private" | "bot_group" | "unknown";
@@ -195,6 +204,8 @@ export interface components {
             basis: string[];
             /** Format: date-time */
             created_at: string;
+            ticket_reference?: components["schemas"]["TicketReference"];
+            reason?: components["schemas"]["ErrorReason"];
         };
         AuditPage: {
             items: components["schemas"]["Audit"][];
@@ -226,8 +237,10 @@ export interface components {
             scope: components["schemas"]["Scope"];
             /** @description Domains authorized for the current principal within the evaluated scope. */
             allowed_domains: ("profiles" | "verification" | "catalog" | "reviews" | "resources" | "billing" | "groups")[];
-            /** @description Sensitive field categories authorized for the current principal across the evaluated scope. */
-            allowed_fields: ("identity" | "document" | "material" | "refund_payee")[];
+            /** @description For each allowed domain, the sensitive categories the current principal may request in this scope. For multiple selected domains, use the common categories. Group channels receive empty arrays. */
+            allowed_fields_by_domain: {
+                [key: string]: ("identity" | "document" | "material" | "refund_payee")[];
+            };
             /** @description Domains with registered providers on the current host. */
             available_domains: ("profiles" | "verification" | "catalog" | "reviews" | "resources" | "billing" | "groups")[];
             /** @description Query lead kinds currently supported on the host. */
@@ -237,6 +250,7 @@ export interface components {
             /** @description Whether bot channel queries are enabled on the host and authorized for the principal in the evaluated scope. */
             bot_enabled: boolean;
         };
+        /** @description The JSON request body is limited to 80 KiB, including JSON escapes. The server records a fixed batch-preview purpose. */
         BatchPreviewRequest: {
             /** @enum {string} */
             kind: "name" | "student_id" | "qq" | "account" | "staff_id";
@@ -244,8 +258,6 @@ export interface components {
             values: string[];
             scope: components["schemas"]["Scope"];
             domains: ("profiles" | "verification" | "catalog" | "reviews" | "resources" | "billing" | "groups")[];
-            /** @description Required operator input. Preview uses a fixed audit purpose to keep free text out of audit storage. */
-            purpose: string;
         };
         DomainSummary: {
             /** @enum {string} */
@@ -276,6 +288,18 @@ export interface components {
             /** @description True when the overall batch candidate (50) or record (700) budget stopped further probing. */
             truncated: boolean;
         };
+        /**
+         * @description Structured reason for the authorized query or audit review.
+         * @enum {string}
+         */
+        Purpose: "support" | "moderation" | "investigation" | "compliance";
+        /** @description External work item identifier, for example OPS-1234. Use the assigned case identifier without query values or notes. */
+        TicketReference: string;
+        /**
+         * @description Machine-readable failure cause for localized recovery guidance.
+         * @enum {string}
+         */
+        ErrorReason: "invalid_parameter" | "invalid_scope" | "school_required" | "invalid_account_key" | "cursor_mismatch" | "candidate_changed" | "payload_too_large" | "bot_disabled" | "bot_forbidden" | "channel_forbidden" | "domain_forbidden" | "field_forbidden" | "audit_forbidden" | "unauthenticated" | "auth_unavailable" | "resolver_unavailable" | "provider_unavailable" | "audit_unavailable" | "catalog_self_only" | "group_sensitive_forbidden" | "group_scope_forbidden" | "group_unavailable" | "invalid_lead";
     };
     responses: never;
     parameters: never;
@@ -325,7 +349,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description Forbidden. When an installed catalog provider is explicitly requested outside the caller’s own account and a specified school with group *, the reason is catalog_self_only and the domain is catalog. No partial results are returned. */
+            /** @description Forbidden. When an installed catalog provider is explicitly requested outside the caller’s own account and a specified school with group *, the reason is catalog_self_only and the domain is catalog. No partial results are returned. In a bot group, a different group scope or an explicit sensitive-field request is rejected and audited. */
             403: {
                 headers: {
                     [name: string]: unknown;
