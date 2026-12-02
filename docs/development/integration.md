@@ -1,7 +1,7 @@
 ---
 type: development
 status: InReview
-updated: 2026-11-29
+updated: 2026-12-02
 ---
 
 # 信息查询装配与实施状态
@@ -19,7 +19,7 @@ updated: 2026-11-29
 
 查询或预览显式请求已装配的 catalog 域，目标或范围不满足上述条件时，返回 403、原因 `catalog_self_only` 及域 `catalog`。整个请求记录拒绝审计，不返回部分结果。提供方故障仍返回 503。
 
-OpenAPI 版本为 0.3.0。查询 kind 为 name、student_id、staff_id、qq、account。student_id 与 staff_id 必须指定学校。响应 groups 按候选分组，每组包含 candidate、items 与 has_more，候选保留 account、source、current、changed_at、scope 和区分标签 label。
+OpenAPI 版本为 0.4.0。查询 kind 为 name、student_id、staff_id、qq、account。student_id 与 staff_id 必须指定学校。响应 groups 按候选分组，每组包含 candidate、items 与 has_more，候选保留 account、source、current、changed_at、scope 和区分标签 label。
 
 客户端使用与宿主锁定提交一致的 SDK。判断能力预检、预览或审计筛选是否可用时，核对组合所用的 OpenAPI 快照与路由。
 
@@ -35,11 +35,11 @@ OpenAPI 版本为 0.3.0。查询 kind 为 name、student_id、staff_id、qq、ac
 
 掩码和省略后，返回字段与候选标签的文本预算为 1 MiB，单域单次原始字段文本上限为 8 MiB。单次提供方调用上限为 100 条，满 100 条时单独探测一条。客户端持续读取到 next_cursor 为空。
 
-已授权但未装配的业务域列入 unavailable_domains。Resolver 缺失、解析故障或 Provider 故障返回 503。没有候选时返回空 `groups`。申请未授权域时整次请求返回 403。操作者可单独选择已授权域。
+已授权但未装配的业务域列入 unavailable_domains。Resolver 缺失、解析故障或 Provider 故障返回 503。没有候选时返回空 `groups`。申请未授权域时整次请求返回 403。解析器判定线索格式错误时返回 400 和 `invalid_lead`。
 
 失败响应保留 code，并通过可选 reason、domain、field 返回细分机器码（如 school_required、candidate_changed、domain_forbidden、field_forbidden）与受阻枚举标识，从不回显原始查询值。
 
-`capabilities` 接收可选 `scope`，默认全局范围。响应分别返回当前操作者的域、敏感类别、审计和机器人能力，以及宿主已装配的域和线索类型。预检限时 3 秒，成功或失败均不追加查询审计。
+`capabilities` 接收可选 `scope`，管理端默认全局范围。管理端选项使用获权域和已装配域的交集，多个选中域的敏感类别取交集。预检限时 3 秒，不追加查询审计。
 
 批量预览每次接收 1 至 20 条同类型唯一线索，所有类型均限制为 256 个 Unicode 码点。请求限于 `admin` 渠道，要求 `information-query.batch.read` 和所选域的读取权限。
 
@@ -84,13 +84,15 @@ Service.Providers 按业务域装配。Provider 仅接收 kind=account 与完整
 
 旧记录按请求范围可见。新记录同时保存实际范围，每组学校、群、模块作为整体匹配。学校、群及模块的分页索引按审计 ID 排序，读取时裁剪范围外目标。
 
-Service.Auth 注入平台 admin.Service，Providers 与 Resolvers 在启动后保持不可变。HTTP 可信中间件构造 Principal、请求 ID、Delivery。机器人适配器从已验证发信账号及会话构造渠道，BotEnabled 默认关闭。
+Service.Auth 注入平台 admin.Service，Providers 与 Resolvers 在启动后保持不可变。HTTP 可信中间件构造 Principal、请求 ID、Delivery。机器人适配器根据已验证的发信账号及会话提供实际群标识。BotEnabled 默认关闭。
+
+群聊请求的范围必须匹配实际群。宿主用 Groups 当前成员事实装配 Service.GroupMember，核对请求人及候选是否已入群。群聊只返回本群成员的普通摘要和掩码字段，敏感类别请求返回 403。
 
 Service.Observe 可选接收诊断事件，仅含请求 ID、阶段（auth、resolve、provider、contract、audit）、域、线索类型、脱敏状态码和耗时，编译期不接收查询原值或字段值。
 
 HTTP 先匹配路由和方法，再验证登录态、渠道与媒体类型。匿名调用已声明的 POST 路由返回 401，无审计写入。POST 接受 `application/json`，可带 charset。405 响应携带 `Allow: POST`。
 
-HTTP 限制正文 16 KiB，拒绝未知字段与尾随 JSON，响应 `no-store`。已登录用户的查询、预览和审计查询在入口按操作记录拒绝。查询和预览各限时 10 秒，审计写入另有 3 秒。依赖须响应取消，日志只记录脱敏诊断。
+HTTP 限制批量预览正文为 80 KiB，其余正文为 16 KiB。接口拒绝未知字段与尾随 JSON，响应 `no-store`。查询和预览各限时 10 秒，审计写入另有 3 秒。已登录用户的查询类拒绝写入审计。
 
 ## 权限与审计
 
@@ -107,9 +109,11 @@ HTTP 限制正文 16 KiB，拒绝未知字段与尾随 JSON，响应 `no-store`�
 
 每次 Query 对同一操作者、能力和完整范围复用已通过的编排层授权，翻页重新授权。完整查询默认掩码显示姓名、学号、手机号和 QQ 号。操作者主动申请 `identity` 且通过编排层和提供方的类别授权后，获得完整值并留下披露审计。
 
-查询与审计查询记录操作者、请求 ID、事由、范围、数量、时间、结果、渠道和权限依据。业务查询记录目标账号键和敏感类别，群聊查询另记目标群。事由支持换行和制表符，最多 512 个 Unicode 码点。
+查询与审计查询记录操作者、请求 ID、用途、范围、数量、时间、结果、渠道和权限依据。业务查询记录目标账号键和敏感类别，群聊查询另记实际群。拒绝写入稳定原因码。
 
-预览审计使用固定事由，以 `lead_kind` 和 `lead_digest` 记录线索。摘要按整批输入顺序计算，绑定请求 ID，使用 `Service.CursorKey` 的 HMAC-SHA256。预览日志与主审计、提供方审计均省略原始线索和目标账号键。提供方写审计时须保留调用上下文。
+操作者选择 `support`、`moderation`、`investigation` 或 `compliance`。可填写外部工单编号 `ticket_reference`，格式由 OpenAPI 约束。历史自由文本保留在原始审计行，常规查询响应只提供有效的结构化用途。
+
+预览使用固定用途 `batch_preview`，以 `lead_kind` 和 `lead_digest` 记录线索。摘要按整批输入顺序计算，绑定请求 ID，使用 `Service.CursorKey` 的 HMAC-SHA256。预览日志与审计均省略原始线索和目标账号键。提供方写审计时保留调用上下文。
 
 响应在对应审计写入成功后返回。写入失败返回 503。记录只保留申请或实际明文披露的敏感类别，无权结果记为 `denied`。落盘前清洗数据，姓名、学号、教工号、QQ 线索、请求正文和业务字段值不写入审计。
 
@@ -133,7 +137,7 @@ RetentionMonths=0 时默认保留 12 个自然月，可由维护进程配置为 
 
 ### 当前生产组合
 
-StuHelper v0.1.31 启用后台信息查询。Backend v0.1.46 固定本模块的 Go 发布标签 v0.1.0，装配查询与审计两条路由，接入 verification 的姓名、学号解析与 qq-binding 的 QQ 解析。机器人与群服务在该组合中关闭。见 [StuHelper v0.1.31 组件清单](https://github.com/StuHelper/stuhelper/releases/download/v0.1.31/COMPONENTS.json)。
+模块固定源码及配置由 Backend 制品和 Ops 部署组合记录。Backend 装配 verification 的姓名、学号和 qq-binding 的 QQ 解析。机器人查询由部署配置显式开启。
 
 Backend 已按启用的模块注入业务域，catalog 适配器限本人在指定学校的选课。各域的可查范围仍由当前权限和提供方判断。
 
@@ -145,5 +149,5 @@ develop 源码 `6cbd87f` 已通过隔离 PostgreSQL 的 Information query checks
 
 ### 待验证
 
-- 批量预览、能力预检、教工号解析、审计多维检索与争议保留已在 develop 实现。升级宿主和调用方后，待核对路由、数据库角色与已锁定的跨仓组合。
+- 候选部署需先执行审计结果值迁移，核对运行身份的范围表权限，再验证升级后的 Backend 和 Admin 组合。教工号解析器由宿主按部署接入。
 - 真实账号场景和审计恢复演练待验证。批量导出尚无实现，保留待确认。

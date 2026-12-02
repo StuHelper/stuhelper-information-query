@@ -125,6 +125,33 @@ func (e AuditLeadKind) Valid() bool {
 	}
 }
 
+// Defines values for AuditPurpose.
+const (
+	AuditPurposeBatchPreview  AuditPurpose = "batch_preview"
+	AuditPurposeCompliance    AuditPurpose = "compliance"
+	AuditPurposeInvestigation AuditPurpose = "investigation"
+	AuditPurposeModeration    AuditPurpose = "moderation"
+	AuditPurposeSupport       AuditPurpose = "support"
+)
+
+// Valid indicates whether the value is a known member of the AuditPurpose enum.
+func (e AuditPurpose) Valid() bool {
+	switch e {
+	case AuditPurposeBatchPreview:
+		return true
+	case AuditPurposeCompliance:
+		return true
+	case AuditPurposeInvestigation:
+		return true
+	case AuditPurposeModeration:
+		return true
+	case AuditPurposeSupport:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AuditResult.
 const (
 	AuditResultDenied          AuditResult = "denied"
@@ -149,6 +176,93 @@ func (e AuditResult) Valid() bool {
 	case AuditResultUnavailable:
 		return true
 	case AuditResultUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AuditFilterAction.
+const (
+	AuditFilterActionAuditQuery    AuditFilterAction = "audit.query"
+	AuditFilterActionAuditRejected AuditFilterAction = "audit.rejected"
+	AuditFilterActionBatchPreview  AuditFilterAction = "batch.preview"
+	AuditFilterActionProviderQuery AuditFilterAction = "provider.query"
+	AuditFilterActionQuery         AuditFilterAction = "query"
+	AuditFilterActionQueryRejected AuditFilterAction = "query.rejected"
+	AuditFilterActionUnknown       AuditFilterAction = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the AuditFilterAction enum.
+func (e AuditFilterAction) Valid() bool {
+	switch e {
+	case AuditFilterActionAuditQuery:
+		return true
+	case AuditFilterActionAuditRejected:
+		return true
+	case AuditFilterActionBatchPreview:
+		return true
+	case AuditFilterActionProviderQuery:
+		return true
+	case AuditFilterActionQuery:
+		return true
+	case AuditFilterActionQueryRejected:
+		return true
+	case AuditFilterActionUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AuditFilterChannel.
+const (
+	AuditFilterChannelAdmin      AuditFilterChannel = "admin"
+	AuditFilterChannelBotGroup   AuditFilterChannel = "bot_group"
+	AuditFilterChannelBotPrivate AuditFilterChannel = "bot_private"
+	AuditFilterChannelUnknown    AuditFilterChannel = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the AuditFilterChannel enum.
+func (e AuditFilterChannel) Valid() bool {
+	switch e {
+	case AuditFilterChannelAdmin:
+		return true
+	case AuditFilterChannelBotGroup:
+		return true
+	case AuditFilterChannelBotPrivate:
+		return true
+	case AuditFilterChannelUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AuditFilterResult.
+const (
+	AuditFilterResultDenied          AuditFilterResult = "denied"
+	AuditFilterResultInvalidRequest  AuditFilterResult = "invalid_request"
+	AuditFilterResultSuccess         AuditFilterResult = "success"
+	AuditFilterResultUnauthenticated AuditFilterResult = "unauthenticated"
+	AuditFilterResultUnavailable     AuditFilterResult = "unavailable"
+	AuditFilterResultUnknown         AuditFilterResult = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the AuditFilterResult enum.
+func (e AuditFilterResult) Valid() bool {
+	switch e {
+	case AuditFilterResultDenied:
+		return true
+	case AuditFilterResultInvalidRequest:
+		return true
+	case AuditFilterResultSuccess:
+		return true
+	case AuditFilterResultUnauthenticated:
+		return true
+	case AuditFilterResultUnavailable:
+		return true
+	case AuditFilterResultUnknown:
 		return true
 	default:
 		return false
@@ -248,24 +362,24 @@ func (e CapabilitiesAllowedDomains) Valid() bool {
 	}
 }
 
-// Defines values for CapabilitiesAllowedFields.
+// Defines values for CapabilitiesAllowedFieldsByDomain.
 const (
-	CapabilitiesAllowedFieldsDocument    CapabilitiesAllowedFields = "document"
-	CapabilitiesAllowedFieldsIdentity    CapabilitiesAllowedFields = "identity"
-	CapabilitiesAllowedFieldsMaterial    CapabilitiesAllowedFields = "material"
-	CapabilitiesAllowedFieldsRefundPayee CapabilitiesAllowedFields = "refund_payee"
+	CapabilitiesAllowedFieldsByDomainDocument    CapabilitiesAllowedFieldsByDomain = "document"
+	CapabilitiesAllowedFieldsByDomainIdentity    CapabilitiesAllowedFieldsByDomain = "identity"
+	CapabilitiesAllowedFieldsByDomainMaterial    CapabilitiesAllowedFieldsByDomain = "material"
+	CapabilitiesAllowedFieldsByDomainRefundPayee CapabilitiesAllowedFieldsByDomain = "refund_payee"
 )
 
-// Valid indicates whether the value is a known member of the CapabilitiesAllowedFields enum.
-func (e CapabilitiesAllowedFields) Valid() bool {
+// Valid indicates whether the value is a known member of the CapabilitiesAllowedFieldsByDomain enum.
+func (e CapabilitiesAllowedFieldsByDomain) Valid() bool {
 	switch e {
-	case CapabilitiesAllowedFieldsDocument:
+	case CapabilitiesAllowedFieldsByDomainDocument:
 		return true
-	case CapabilitiesAllowedFieldsIdentity:
+	case CapabilitiesAllowedFieldsByDomainIdentity:
 		return true
-	case CapabilitiesAllowedFieldsMaterial:
+	case CapabilitiesAllowedFieldsByDomainMaterial:
 		return true
-	case CapabilitiesAllowedFieldsRefundPayee:
+	case CapabilitiesAllowedFieldsByDomainRefundPayee:
 		return true
 	default:
 		return false
@@ -424,25 +538,29 @@ func (e ErrorField) Valid() bool {
 
 // Defines values for ErrorReason.
 const (
-	ErrorReasonAuditForbidden      ErrorReason = "audit_forbidden"
-	ErrorReasonAuditUnavailable    ErrorReason = "audit_unavailable"
-	ErrorReasonAuthUnavailable     ErrorReason = "auth_unavailable"
-	ErrorReasonBotDisabled         ErrorReason = "bot_disabled"
-	ErrorReasonBotForbidden        ErrorReason = "bot_forbidden"
-	ErrorReasonCandidateChanged    ErrorReason = "candidate_changed"
-	ErrorReasonCatalogSelfOnly     ErrorReason = "catalog_self_only"
-	ErrorReasonChannelForbidden    ErrorReason = "channel_forbidden"
-	ErrorReasonCursorMismatch      ErrorReason = "cursor_mismatch"
-	ErrorReasonDomainForbidden     ErrorReason = "domain_forbidden"
-	ErrorReasonFieldForbidden      ErrorReason = "field_forbidden"
-	ErrorReasonInvalidAccountKey   ErrorReason = "invalid_account_key"
-	ErrorReasonInvalidParameter    ErrorReason = "invalid_parameter"
-	ErrorReasonInvalidScope        ErrorReason = "invalid_scope"
-	ErrorReasonPayloadTooLarge     ErrorReason = "payload_too_large"
-	ErrorReasonProviderUnavailable ErrorReason = "provider_unavailable"
-	ErrorReasonResolverUnavailable ErrorReason = "resolver_unavailable"
-	ErrorReasonSchoolRequired      ErrorReason = "school_required"
-	ErrorReasonUnauthenticated     ErrorReason = "unauthenticated"
+	ErrorReasonAuditForbidden          ErrorReason = "audit_forbidden"
+	ErrorReasonAuditUnavailable        ErrorReason = "audit_unavailable"
+	ErrorReasonAuthUnavailable         ErrorReason = "auth_unavailable"
+	ErrorReasonBotDisabled             ErrorReason = "bot_disabled"
+	ErrorReasonBotForbidden            ErrorReason = "bot_forbidden"
+	ErrorReasonCandidateChanged        ErrorReason = "candidate_changed"
+	ErrorReasonCatalogSelfOnly         ErrorReason = "catalog_self_only"
+	ErrorReasonChannelForbidden        ErrorReason = "channel_forbidden"
+	ErrorReasonCursorMismatch          ErrorReason = "cursor_mismatch"
+	ErrorReasonDomainForbidden         ErrorReason = "domain_forbidden"
+	ErrorReasonFieldForbidden          ErrorReason = "field_forbidden"
+	ErrorReasonGroupScopeForbidden     ErrorReason = "group_scope_forbidden"
+	ErrorReasonGroupSensitiveForbidden ErrorReason = "group_sensitive_forbidden"
+	ErrorReasonGroupUnavailable        ErrorReason = "group_unavailable"
+	ErrorReasonInvalidAccountKey       ErrorReason = "invalid_account_key"
+	ErrorReasonInvalidLead             ErrorReason = "invalid_lead"
+	ErrorReasonInvalidParameter        ErrorReason = "invalid_parameter"
+	ErrorReasonInvalidScope            ErrorReason = "invalid_scope"
+	ErrorReasonPayloadTooLarge         ErrorReason = "payload_too_large"
+	ErrorReasonProviderUnavailable     ErrorReason = "provider_unavailable"
+	ErrorReasonResolverUnavailable     ErrorReason = "resolver_unavailable"
+	ErrorReasonSchoolRequired          ErrorReason = "school_required"
+	ErrorReasonUnauthenticated         ErrorReason = "unauthenticated"
 )
 
 // Valid indicates whether the value is a known member of the ErrorReason enum.
@@ -470,7 +588,15 @@ func (e ErrorReason) Valid() bool {
 		return true
 	case ErrorReasonFieldForbidden:
 		return true
+	case ErrorReasonGroupScopeForbidden:
+		return true
+	case ErrorReasonGroupSensitiveForbidden:
+		return true
+	case ErrorReasonGroupUnavailable:
+		return true
 	case ErrorReasonInvalidAccountKey:
+		return true
+	case ErrorReasonInvalidLead:
 		return true
 	case ErrorReasonInvalidParameter:
 		return true
@@ -512,6 +638,30 @@ func (e FieldCategory) Valid() bool {
 	case FieldCategoryMaterial:
 		return true
 	case FieldCategoryRefundPayee:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for Purpose.
+const (
+	PurposeCompliance    Purpose = "compliance"
+	PurposeInvestigation Purpose = "investigation"
+	PurposeModeration    Purpose = "moderation"
+	PurposeSupport       Purpose = "support"
+)
+
+// Valid indicates whether the value is a known member of the Purpose enum.
+func (e Purpose) Valid() bool {
+	switch e {
+	case PurposeCompliance:
+		return true
+	case PurposeInvestigation:
+		return true
+	case PurposeModeration:
+		return true
+	case PurposeSupport:
 		return true
 	default:
 		return false
@@ -617,13 +767,21 @@ type Audit struct {
 	LeadDigest *string `json:"lead_digest,omitempty"`
 
 	// LeadKind Input kind for a batch preview audit when the kind is recognized.
-	LeadKind    *AuditLeadKind `json:"lead_kind,omitempty"`
-	Purpose     string         `json:"purpose"`
-	RequestId   string         `json:"request_id"`
-	Result      AuditResult    `json:"result"`
-	Scope       Scope          `json:"scope"`
-	TargetGroup string         `json:"target_group"`
-	Targets     []string       `json:"targets"`
+	LeadKind *AuditLeadKind `json:"lead_kind,omitempty"`
+
+	// Purpose Structured audit purpose. Batch preview uses a fixed purpose. An entry without a validated category omits this field.
+	Purpose *AuditPurpose `json:"purpose,omitempty"`
+
+	// Reason Machine-readable failure cause for localized recovery guidance.
+	Reason      *ErrorReason `json:"reason,omitempty"`
+	RequestId   string       `json:"request_id"`
+	Result      AuditResult  `json:"result"`
+	Scope       Scope        `json:"scope"`
+	TargetGroup string       `json:"target_group"`
+	Targets     []string     `json:"targets"`
+
+	// TicketReference External work item identifier, for example OPS-1234. Use the assigned case identifier without query values or notes.
+	TicketReference *TicketReference `json:"ticket_reference,omitempty"`
 }
 
 // AuditAction defines model for Audit.Action.
@@ -638,13 +796,16 @@ type AuditFields string
 // AuditLeadKind Input kind for a batch preview audit when the kind is recognized.
 type AuditLeadKind string
 
+// AuditPurpose Structured audit purpose. Batch preview uses a fixed purpose. An entry without a validated category omits this field.
+type AuditPurpose string
+
 // AuditResult defines model for Audit.Result.
 type AuditResult string
 
 // AuditFilter defines model for AuditFilter.
 type AuditFilter struct {
 	// Action Optional audit action filter.
-	Action *string `json:"action,omitempty"`
+	Action *AuditFilterAction `json:"action,omitempty"`
 
 	// Actor Optional exact operator account key filter.
 	Actor *string `json:"actor,omitempty"`
@@ -653,7 +814,7 @@ type AuditFilter struct {
 	After *string `json:"after,omitempty"`
 
 	// Channel Optional delivery channel filter.
-	Channel *string `json:"channel,omitempty"`
+	Channel *AuditFilterChannel `json:"channel,omitempty"`
 
 	// CreatedFrom Optional inclusive lower bound on audit creation time.
 	CreatedFrom *time.Time `json:"created_from,omitempty"`
@@ -662,16 +823,28 @@ type AuditFilter struct {
 	CreatedUntil *time.Time `json:"created_until,omitempty"`
 	Limit        int        `json:"limit"`
 
-	// Purpose Up to 512 Unicode code points. Line breaks and tabs are allowed. Recorded as the reason for inspection, separate from search filters.
-	Purpose string `json:"purpose"`
+	// Purpose Structured reason for the authorized query or audit review.
+	Purpose Purpose `json:"purpose"`
 
 	// Result Optional execution result filter.
-	Result *string `json:"result,omitempty"`
-	Scope  Scope   `json:"scope"`
+	Result *AuditFilterResult `json:"result,omitempty"`
+	Scope  Scope              `json:"scope"`
 
 	// Target Optional target account key matched against recorded audit targets.
 	Target *string `json:"target,omitempty"`
+
+	// TicketReference External work item identifier, for example OPS-1234. Use the assigned case identifier without query values or notes.
+	TicketReference *TicketReference `json:"ticket_reference,omitempty"`
 }
+
+// AuditFilterAction Optional audit action filter.
+type AuditFilterAction string
+
+// AuditFilterChannel Optional delivery channel filter.
+type AuditFilterChannel string
+
+// AuditFilterResult Optional execution result filter.
+type AuditFilterResult string
 
 // AuditPage defines model for AuditPage.
 type AuditPage struct {
@@ -693,14 +866,11 @@ type BatchPreviewEntry struct {
 	Value string `json:"value"`
 }
 
-// BatchPreviewRequest defines model for BatchPreviewRequest.
+// BatchPreviewRequest The JSON request body is limited to 80 KiB, including JSON escapes. The server records a fixed batch-preview purpose.
 type BatchPreviewRequest struct {
 	Domains []BatchPreviewRequestDomains `json:"domains"`
 	Kind    BatchPreviewRequestKind      `json:"kind"`
-
-	// Purpose Required operator input. Preview uses a fixed audit purpose to keep free text out of audit storage.
-	Purpose string `json:"purpose"`
-	Scope   Scope  `json:"scope"`
+	Scope   Scope                        `json:"scope"`
 
 	// Values Up to 20 unique leads of the same kind, each at most 256 Unicode code points, including account keys. The authorized requester receives each original value in the corresponding response entry.
 	Values []string `json:"values"`
@@ -755,8 +925,8 @@ type Capabilities struct {
 	// AllowedDomains Domains authorized for the current principal within the evaluated scope.
 	AllowedDomains []CapabilitiesAllowedDomains `json:"allowed_domains"`
 
-	// AllowedFields Sensitive field categories authorized for the current principal across the evaluated scope.
-	AllowedFields []CapabilitiesAllowedFields `json:"allowed_fields"`
+	// AllowedFieldsByDomain For each allowed domain, the sensitive categories the current principal may request in this scope. For multiple selected domains, use the common categories. Group channels receive empty arrays.
+	AllowedFieldsByDomain map[string][]CapabilitiesAllowedFieldsByDomain `json:"allowed_fields_by_domain"`
 
 	// AuditReadable Whether the current principal may read audit logs in the evaluated scope on the current channel.
 	AuditReadable bool `json:"audit_readable"`
@@ -775,8 +945,8 @@ type Capabilities struct {
 // CapabilitiesAllowedDomains defines model for Capabilities.AllowedDomains.
 type CapabilitiesAllowedDomains string
 
-// CapabilitiesAllowedFields defines model for Capabilities.AllowedFields.
-type CapabilitiesAllowedFields string
+// CapabilitiesAllowedFieldsByDomain defines model for Capabilities.AllowedFieldsByDomain.
+type CapabilitiesAllowedFieldsByDomain string
 
 // CapabilitiesAvailableDomains defines model for Capabilities.AvailableDomains.
 type CapabilitiesAvailableDomains string
@@ -839,13 +1009,16 @@ type Field struct {
 // FieldCategory defines model for Field.Category.
 type FieldCategory string
 
+// Purpose Structured reason for the authorized query or audit review.
+type Purpose string
+
 // Query defines model for Query.
 type Query struct {
 	// After Opaque composite continuation for candidate and domain records; reuse only with the same query and principal. Stable exclusive pagination for unchanged source facts. Each request processes at most 50 candidates and 100 returned domain records; a short page can have a continuation. The server authenticates the cursor. Restart from page one if it is invalid. Field and domain selection order is insignificant.
 	After   *string        `json:"after,omitempty"`
 	Domains []QueryDomains `json:"domains"`
 
-	// Fields Sensitive categories explicitly requested and checked against the caller's permissions. Names, student IDs, phone numbers, and QQ numbers are masked by default. Full identity values require requesting identity and passing both authorization and audit.
+	// Fields Sensitive categories require the caller's permission and committed audit. Group delivery rejects all categories and requires the scope to match the authenticated conversation.
 	Fields *[]QueryFields `json:"fields,omitempty"`
 
 	// Kind Lead kind: name, student_id (requires explicit school), staff_id (faculty/staff identifier, requires explicit school), qq, or full account key.
@@ -854,9 +1027,12 @@ type Query struct {
 	// Limit Total returned domain records, across all candidate groups. Candidate groups are capped at 50; processing budget may produce a shorter page.
 	Limit int `json:"limit"`
 
-	// Purpose Up to 512 Unicode code points. Line breaks and tabs are allowed.
-	Purpose string `json:"purpose"`
-	Scope   Scope  `json:"scope"`
+	// Purpose Structured reason for the authorized query or audit review.
+	Purpose Purpose `json:"purpose"`
+	Scope   Scope   `json:"scope"`
+
+	// TicketReference External work item identifier, for example OPS-1234. Use the assigned case identifier without query values or notes.
+	TicketReference *TicketReference `json:"ticket_reference,omitempty"`
 
 	// Value Canonical platform issuer:subject key for account (up to 2048 ASCII bytes). Other clues allow up to 256 Unicode code points.
 	Value string `json:"value"`
@@ -897,6 +1073,9 @@ type Scope struct {
 	Module string `json:"module"`
 	School string `json:"school"`
 }
+
+// TicketReference External work item identifier, for example OPS-1234. Use the assigned case identifier without query values or notes.
+type TicketReference = string
 
 // QueryInformationAuditJSONRequestBody defines body for QueryInformationAudit for application/json ContentType.
 type QueryInformationAuditJSONRequestBody = AuditFilter

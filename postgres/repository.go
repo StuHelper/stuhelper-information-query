@@ -202,9 +202,7 @@ func (r Repository) Read(ctx context.Context, f iq.AuditFilter) (out iq.AuditPag
 	if f.Action != "" {
 		addMetadata("body->>'action' = $%d", f.Action)
 	}
-	if f.Result == "denied" || f.Result == "forbidden" {
-		metadata = append(metadata, "body->>'result' IN ('denied','forbidden')")
-	} else if f.Result != "" {
+	if f.Result != "" {
 		addMetadata("body->>'result' = $%d", f.Result)
 	}
 	if f.Channel != "" {

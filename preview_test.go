@@ -96,7 +96,6 @@ func TestBoundedBatchPreviewAuthorizationMaskingAndAudit(t *testing.T) {
 		Values:  []string{"RAW-QQ-10001", "RAW-QQ-10002"},
 		Scope:   a.scope,
 		Domains: []string{"profiles", "groups"},
-		Purpose: "迎新群批量入群核验",
 	}
 	if fmt.Sprint(bq) != "informationquery.BatchQuery{redacted}" {
 		t.Fatalf("BatchQuery String() leaked: %s", fmt.Sprint(bq))
