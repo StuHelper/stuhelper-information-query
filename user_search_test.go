@@ -22,11 +22,11 @@ type userDirectory struct {
 	factsError error
 }
 
-func (d *userDirectory) SearchUsers(_ context.Context, _ account.Principal, query string, scope admin.Scope, limit int) ([]iq.UserMatch, bool, error) {
+func (d *userDirectory) SearchUsers(_ context.Context, _ account.Principal, query string, opts iq.UserSearchOptions) ([]iq.UserMatch, bool, error) {
 	d.searches++
-	d.scope = scope
+	d.scope = opts.Scope
 	d.lastQuery = query
-	return d.rows[:min(limit, len(d.rows))], len(d.rows) > limit, nil
+	return d.rows[:min(opts.Limit, len(d.rows))], len(d.rows) > opts.Limit, nil
 }
 
 func (d *userDirectory) ContainsUser(_ context.Context, _ account.Principal, key string, _ admin.Scope) (bool, error) {

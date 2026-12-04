@@ -42,6 +42,11 @@ func decode(w http.ResponseWriter, r *http.Request, v any, limit int64) error {
 func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
+	const settingsPath = "/api/v1/information-query/admin/settings"
+	if r.URL.Path == settingsPath {
+		h.serveSettings(w, r)
+		return
+	}
 	const queryPath = "/api/v1/information-query/query"
 	const userSearchPath = "/api/v1/information-query/users/search"
 	const auditPath = "/api/v1/information-query/audit/query"
@@ -141,6 +146,40 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	write(w, out, err)
 }
+func (h Handler) serveSettings(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodPut {
+		w.Header().Set("Allow", "GET, PUT")
+		writeCode(w, http.StatusMethodNotAllowed, "method_not_allowed")
+		return
+	}
+	if h.Service == nil || h.Identity == nil {
+		write(w, nil, iq.ErrUnavailable)
+		return
+	}
+	p, d, id := h.Identity(r)
+	if !p.Valid() {
+		write(w, nil, iq.ErrUnauthenticated)
+		return
+	}
+	if r.Method == http.MethodGet {
+		out, err := h.Service.ReadAdminSettings(r.Context(), p, d)
+		write(w, out, err)
+		return
+	}
+	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || media != "application/json" {
+		writeCode(w, http.StatusUnsupportedMediaType, "unsupported_media_type")
+		return
+	}
+	var q iq.SettingsUpdate
+	if err := decode(w, r, &q, maxJSONBodyBytes); err != nil {
+		write(w, nil, err)
+		return
+	}
+	out, err := h.Service.ReplaceAdminSettings(r.Context(), p, id, d, r.Header.Get("Idempotency-Key"), q)
+	write(w, out, err)
+}
+
 func writeCode(w http.ResponseWriter, status int, code string) {
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]string{"code": code})
@@ -152,7 +191,7 @@ func write(w http.ResponseWriter, out any, err error) {
 		for _, e := range []struct {
 			err    error
 			status int
-		}{{iq.ErrInvalid, 400}, {iq.ErrUnauthenticated, 401}, {iq.ErrForbidden, 403}} {
+		}{{iq.ErrInvalid, 400}, {iq.ErrUnauthenticated, 401}, {iq.ErrForbidden, 403}, {iq.ErrConflict, 409}} {
 			if errors.Is(err, e.err) {
 				status = e.status
 				code = e.err.Error()

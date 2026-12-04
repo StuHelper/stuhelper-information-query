@@ -103,3 +103,7 @@ scenario_tests:
     - user_search_test.go#TestUserSearchUsesCurrentSchoolScopeAndCommitsAudit
     - user_search_test.go#TestUserSelectorUsesRolePermissionWithoutDetailedDisclosure
     - httpapi/handler_test.go#TestAdminUserSearchSDKAndRequestBoundaries
+  IQ-14:
+    - settings_test.go#TestLiveSettingsRequireSiteAuthorizationAndConfiguredBot
+    - postgres/settings_test.go#TestSettingsRevisionIdempotencyAndAuditTransaction
+    - httpapi/handler_test.go#TestLiveSettingsSDKAndRevisionConflict

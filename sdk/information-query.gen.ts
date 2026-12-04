@@ -89,6 +89,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/information-query/admin/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Read live settings. Before the first committed update, values come from host startup defaults. */
+        get: operations["getInformationQuerySettings"];
+        /** @description Replace live settings using the current revision and an idempotency key. The audit record and the settings change commit together. */
+        put: operations["replaceInformationQuerySettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -167,7 +185,7 @@ export interface components {
              * @description Optional audit action filter.
              * @enum {string}
              */
-            action?: "query" | "query.rejected" | "audit.query" | "audit.rejected" | "provider.query" | "batch.preview" | "users.search" | "unknown";
+            action?: "query" | "query.rejected" | "audit.query" | "audit.rejected" | "provider.query" | "batch.preview" | "users.search" | "settings.update" | "unknown";
             /**
              * @description Optional execution result filter.
              * @enum {string}
@@ -203,7 +221,7 @@ export interface components {
             channel: "admin" | "bot_private" | "bot_group" | "unknown";
             target_group: string;
             /** @enum {string} */
-            action: "query" | "query.rejected" | "audit.query" | "audit.rejected" | "provider.query" | "batch.preview" | "users.search" | "unknown";
+            action: "query" | "query.rejected" | "audit.query" | "audit.rejected" | "provider.query" | "batch.preview" | "users.search" | "settings.update" | "unknown";
             /** @enum {string} */
             result: "success" | "denied" | "invalid_request" | "unauthenticated" | "unavailable" | "unknown";
             count: number;
@@ -221,6 +239,8 @@ export interface components {
             created_at: string;
             ticket_reference?: components["schemas"]["TicketReference"];
             reason?: components["schemas"]["ErrorReason"];
+            /** @description Committed configuration revision for settings updates. */
+            revision?: string;
         };
         AuditPage: {
             items: components["schemas"]["Audit"][];
@@ -310,14 +330,14 @@ export interface components {
          * @description Machine-readable failure cause for localized recovery guidance.
          * @enum {string}
          */
-        ErrorReason: "invalid_parameter" | "invalid_scope" | "school_required" | "invalid_account_key" | "cursor_mismatch" | "candidate_changed" | "payload_too_large" | "bot_disabled" | "bot_forbidden" | "channel_forbidden" | "domain_forbidden" | "field_forbidden" | "audit_forbidden" | "unauthenticated" | "auth_unavailable" | "resolver_unavailable" | "provider_unavailable" | "audit_unavailable" | "catalog_self_only" | "group_sensitive_forbidden" | "group_scope_forbidden" | "group_unavailable" | "invalid_lead";
+        ErrorReason: "invalid_parameter" | "invalid_scope" | "school_required" | "invalid_account_key" | "cursor_mismatch" | "candidate_changed" | "payload_too_large" | "bot_disabled" | "bot_forbidden" | "channel_forbidden" | "domain_forbidden" | "field_forbidden" | "audit_forbidden" | "unauthenticated" | "auth_unavailable" | "resolver_unavailable" | "provider_unavailable" | "audit_unavailable" | "catalog_self_only" | "group_sensitive_forbidden" | "group_scope_forbidden" | "group_unavailable" | "invalid_lead" | "bot_not_configured";
         UserSearchRequest: {
             /** @description QQ number, student number, phone, email, nickname or short ID. */
             query: string;
             /** @default 20 */
             limit: number;
             /**
-             * @description Details requires information-query access. Selector uses authorization for Admin operations that select a user and returns only basic identifying labels.
+             * @description Details requires information-query access. Selector uses authorization for Admin operations that need a user identifier and returns only basic identifying labels.
              * @default details
              * @enum {string}
              */
@@ -351,6 +371,26 @@ export interface components {
             email_bound?: boolean;
             /** @description Whether QQ is bound, when known. */
             qq_bound?: boolean;
+        };
+        InformationQuerySettings: {
+            revision: string;
+            /** @description Enable authenticated bot information queries when bot authentication is configured. */
+            bot_enabled: boolean;
+            /** @description Audit retention period in calendar months. */
+            retention_months: number;
+            /** @description Pause scheduled audit pruning. */
+            prune_paused: boolean;
+            /** @description Whether this host has valid bot authentication configuration. */
+            bot_configured: boolean;
+        };
+        InformationQuerySettingsUpdate: {
+            expected_revision: string;
+            /** @description Enable authenticated bot information queries when bot authentication is configured. */
+            bot_enabled: boolean;
+            /** @description Audit retention period in calendar months. */
+            retention_months: number;
+            /** @description Pause scheduled audit pruning. */
+            prune_paused: boolean;
         };
     };
     responses: never;
@@ -737,6 +777,153 @@ export interface operations {
                 };
             };
             /** @description Dependency or audit unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getInformationQuerySettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InformationQuerySettings"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Only an authorized site-wide administrator may manage these settings. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Method not allowed */
+            405: {
+                headers: {
+                    Allow?: "GET, PUT";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authorization or settings storage unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    replaceInformationQuerySettings: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InformationQuerySettingsUpdate"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InformationQuerySettings"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Only an authorized site-wide administrator may manage these settings. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Method not allowed */
+            405: {
+                headers: {
+                    Allow?: "GET, PUT";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The revision changed, or the idempotency key already identifies a different update. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Expected application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authorization or settings storage unavailable. */
             503: {
                 headers: {
                     [name: string]: unknown;

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	iq "github.com/StuHelper/stuhelper-information-query"
 	"github.com/StuHelper/stuhelper-platform/admin"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"io/fs"
 	"slices"
@@ -105,35 +106,47 @@ REVOKE ALL ON information_query.schema_migrations FROM PUBLIC;
 }
 
 func (r Repository) Append(ctx context.Context, a iq.Audit) error {
-	a = iq.SanitizeAuditForContext(ctx, a)
 	if r.Pool == nil {
 		return iq.ErrUnavailable
 	}
+	_, err := appendAudit(ctx, r.Pool, a)
+	return err
+}
+
+type auditWriter interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
+func appendAudit(ctx context.Context, db auditWriter, a iq.Audit) (int64, error) {
+	a = iq.SanitizeAuditForContext(ctx, a)
 	extra := slices.Clone(a.Scopes)
 	for _, scopes := range a.TargetScopes {
 		extra = append(extra, scopes...)
 	}
 	body, err := json.Marshal(a)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	targets, err := json.Marshal(a.TargetScopes)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	scopes, err := json.Marshal(append([]admin.Scope{}, extra...))
 	if err != nil {
-		return err
+		return 0, err
 	}
-	_, err = r.Pool.Exec(ctx, `WITH entry AS (
+	var id int64
+	err = db.QueryRow(ctx, `WITH entry AS (
 		INSERT INTO information_query.audit(school,group_id,module,body,created_at,target_scopes)
 		VALUES($1,$2,$3,$4,$5,$6) RETURNING id
+	), scopes AS (
+		INSERT INTO information_query.audit_scopes(id,school,group_id,module)
+		SELECT DISTINCT entry.id,s.school,s."group",s.module FROM entry
+		CROSS JOIN jsonb_to_recordset($7::jsonb) AS s(school text,"group" text,module text)
+		WHERE (s.school,s."group",s.module) <> ($1,$2,$3)
 	)
-	INSERT INTO information_query.audit_scopes(id,school,group_id,module)
-	SELECT DISTINCT entry.id,s.school,s."group",s.module FROM entry
-	CROSS JOIN jsonb_to_recordset($7::jsonb) AS s(school text,"group" text,module text)
-	WHERE (s.school,s."group",s.module) <> ($1,$2,$3)`, a.Scope.School, a.Scope.Group, a.Scope.Module, body, a.CreatedAt, targets, scopes)
-	return err
+	SELECT id FROM entry`, a.Scope.School, a.Scope.Group, a.Scope.Module, body, a.CreatedAt, targets, scopes).Scan(&id)
+	return id, err
 }
 
 func (r Repository) Read(ctx context.Context, f iq.AuditFilter) (out iq.AuditPage, err error) {

@@ -15,12 +15,15 @@ updated: 2026-12-05
 | POST | `/api/v1/information-query/preview` | 按行回显线索，返回掩码候选和计数 |
 | POST | `/api/v1/information-query/audit/query` | 独立授权的分页审计查询 |
 | POST | `/api/v1/information-query/capabilities` | 当前操作者在指定范围下的只读能力与装配预检 |
+| GET、PUT | `/api/v1/information-query/admin/settings` | 读取和修改机器人查询开关、审计保留期、暂停清理状态 |
 
 管理端成功预检时，响应头 `StuHelper-Account-Key` 提供当前操作者的业务账号标识。响应禁止缓存。普通查询默认不请求选课。查本人的选课时须指定学校，群范围为全部。
 
 查询或预览显式请求已装配的 catalog 域，目标或范围不满足上述条件时，返回 403、原因 `catalog_self_only` 及域 `catalog`。整个请求记录拒绝审计，不返回部分结果。提供方故障仍返回 503。
 
-OpenAPI 版本为 0.5.0。查询 kind 为 name、student_id、staff_id、qq、account。student_id 与 staff_id 使用单一学校。管理员只有一个适用学校时可直接使用默认范围。响应 groups 按候选分组，每组包含 candidate、items 与 has_more，候选保留 account、source、current、changed_at、scope 和区分标签 label。
+OpenAPI 版本为 0.6.0。查询 kind 为 name、student_id、staff_id、qq、account。student_id 与 staff_id 使用单一学校。管理员只有一个适用学校时可直接使用默认范围。
+
+响应 groups 按候选分组，每组包含 candidate、items 与 has_more，候选保留 account、source、current、changed_at、scope 和区分标签 label。
 
 客户端使用与宿主锁定提交一致的 SDK。判断能力预检、预览或审计筛选是否可用时，核对组合所用的 OpenAPI 快照与路由。
 
@@ -89,6 +92,8 @@ Service.Providers 按业务域装配。Provider 仅接收 kind=account 与完整
 
 运行身份需要 schema 的 USAGE、audit 和 audit_scopes 的 SELECT、INSERT，以及 audit_id_seq 的 USAGE。范围明细与审计正文在同一语句提交，删除审计时级联清理明细。连接池为空时返回 ErrUnavailable。
 
+运行身份对 admin_settings 需 SELECT、INSERT、UPDATE，对 admin_settings_requests 需 SELECT、INSERT。
+
 旧记录按请求范围可见。新记录同时保存实际范围，每组学校、群、模块作为整体匹配。学校、群及模块的分页索引按审计 ID 排序，读取时裁剪范围外目标。
 
 Service.Auth 注入平台 admin.Service，Providers 与 Resolvers 在启动后保持不可变。HTTP 可信中间件构造 Principal、请求 ID、Delivery。机器人适配器根据已验证的发信账号及会话提供实际群标识。BotEnabled 默认关闭。
@@ -123,6 +128,12 @@ HTTP 限制批量预览正文为 80 KiB，其余正文为 16 KiB。接口拒绝�
 响应在对应审计写入成功后返回。写入失败返回 503。记录只保留申请或实际明文披露的敏感类别，无权结果记为 `denied`。落盘前清洗数据，姓名、学号、教工号、QQ 线索、请求正文和业务字段值不写入审计。
 
 审计查询按 ID 倒序返回最新记录。`after` 为可选的排他上界游标，首页可省略。支持按范围、操作者、目标、操作、结果、渠道及时间段筛选。读取时裁剪超出审计员权限范围的目标。
+
+## 运行设置
+
+全站授权 `information-query.settings.manage` 管理机器人查询开关、12 至 120 个月审计保留期及定时清理暂停状态。首次更新前沿用宿主启动值并返回修订号 0。只有宿主已配置机器人鉴权时才可开启查询。
+
+更新使用 `Idempotency-Key` 和 `expected_revision`。设置和自动审计在同一事务提交。机器人请求和清理任务实时读取数据库中的修订。设置不可用时拒绝查询或推迟清理。
 
 ## 审计保留与维护
 

@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "StuHelper Information Query",
-    "version": "0.5.0"
+    "version": "0.6.0"
   },
   "paths": {
     "/api/v1/information-query/query": {
@@ -473,6 +473,192 @@
           }
         }
       }
+    },
+    "/api/v1/information-query/admin/settings": {
+      "get": {
+        "operationId": "getInformationQuerySettings",
+        "description": "Read live settings. Before the first committed update, values come from host startup defaults.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InformationQuerySettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only an authorized site-wide administrator may manage these settings.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization or settings storage unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Method not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Allow": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "GET, PUT"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "replaceInformationQuerySettings",
+        "description": "Replace live settings using the current revision and an idempotency key. The audit record and the settings change commit together.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InformationQuerySettingsUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InformationQuerySettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only an authorized site-wide administrator may manage these settings.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization or settings storage unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Method not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Allow": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "GET, PUT"
+                  ]
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Expected application/json",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The revision changed, or the idempotency key already identifies a different update.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "security": [
@@ -784,6 +970,7 @@
               "provider.query",
               "batch.preview",
               "users.search",
+              "settings.update",
               "unknown"
             ]
           },
@@ -873,6 +1060,7 @@
               "provider.query",
               "batch.preview",
               "users.search",
+              "settings.update",
               "unknown"
             ]
           },
@@ -946,6 +1134,11 @@
           },
           "reason": {
             "$ref": "#/components/schemas/ErrorReason"
+          },
+          "revision": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,18})$",
+            "description": "Committed configuration revision for settings updates."
           }
         },
         "required": [
@@ -1405,7 +1598,8 @@
           "group_sensitive_forbidden",
           "group_scope_forbidden",
           "group_unavailable",
-          "invalid_lead"
+          "invalid_lead",
+          "bot_not_configured"
         ],
         "description": "Machine-readable failure cause for localized recovery guidance."
       },
@@ -1435,7 +1629,7 @@
               "selector"
             ],
             "default": "details",
-            "description": "Details requires information-query access. Selector uses authorization for Admin operations that select a user and returns only basic identifying labels."
+            "description": "Details requires information-query access. Selector uses authorization for Admin operations that need a user identifier and returns only basic identifying labels."
           }
         }
       },
@@ -1520,6 +1714,71 @@
           "qq_bound": {
             "type": "boolean",
             "description": "Whether QQ is bound, when known."
+          }
+        }
+      },
+      "InformationQuerySettings": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "revision",
+          "bot_enabled",
+          "retention_months",
+          "prune_paused",
+          "bot_configured"
+        ],
+        "properties": {
+          "revision": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,18})$"
+          },
+          "bot_enabled": {
+            "type": "boolean",
+            "description": "Enable authenticated bot information queries when bot authentication is configured."
+          },
+          "retention_months": {
+            "type": "integer",
+            "minimum": 12,
+            "maximum": 120,
+            "description": "Audit retention period in calendar months."
+          },
+          "prune_paused": {
+            "type": "boolean",
+            "description": "Pause scheduled audit pruning."
+          },
+          "bot_configured": {
+            "type": "boolean",
+            "description": "Whether this host has valid bot authentication configuration."
+          }
+        }
+      },
+      "InformationQuerySettingsUpdate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "expected_revision",
+          "bot_enabled",
+          "retention_months",
+          "prune_paused"
+        ],
+        "properties": {
+          "expected_revision": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,18})$"
+          },
+          "bot_enabled": {
+            "type": "boolean",
+            "description": "Enable authenticated bot information queries when bot authentication is configured."
+          },
+          "retention_months": {
+            "type": "integer",
+            "minimum": 12,
+            "maximum": 120,
+            "description": "Audit retention period in calendar months."
+          },
+          "prune_paused": {
+            "type": "boolean",
+            "description": "Pause scheduled audit pruning."
           }
         }
       }

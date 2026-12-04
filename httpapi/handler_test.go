@@ -679,7 +679,7 @@ func TestBatchPreviewHTTPRejectsSensitiveFieldsAndSupportsSDK(t *testing.T) {
 
 type phoneDirectory struct{}
 
-func (phoneDirectory) SearchUsers(_ context.Context, _ account.Principal, query string, _ admin.Scope, _ int) ([]iq.UserMatch, bool, error) {
+func (phoneDirectory) SearchUsers(_ context.Context, _ account.Principal, query string, _ iq.UserSearchOptions) ([]iq.UserMatch, bool, error) {
 	if query != "123456789" {
 		return nil, false, iq.ErrInvalid
 	}
@@ -721,5 +721,51 @@ func TestAdminUserSearchSDKAndRequestBoundaries(t *testing.T) {
 		if resp.StatusCode != 400 {
 			t.Fatalf("obsolete or malformed input accepted: status %d", resp.StatusCode)
 		}
+	}
+}
+
+type liveTestSettings struct{}
+
+func (liveTestSettings) ReadSettings(context.Context) (iq.RuntimeSettings, bool, error) {
+	return iq.RuntimeSettings{}, false, nil
+}
+
+func (liveTestSettings) ReplaceSettings(_ context.Context, value iq.RuntimeSettings, _ int64, key string, _ iq.Audit) (iq.RuntimeSettings, error) {
+	if key == "existing-key" {
+		return iq.RuntimeSettings{}, iq.ErrConflict
+	}
+	value.Revision = "1"
+	return value, nil
+}
+
+func TestLiveSettingsSDKAndRevisionConflict(t *testing.T) {
+	operator := account.Principal{Issuer: "test", Subject: "operator"}
+	handler := httpapi.Handler{
+		Service: &iq.Service{Auth: allowAll{}, Settings: liveTestSettings{}},
+		Identity: func(*http.Request) (account.Principal, iq.Delivery, string) {
+			return operator, iq.Delivery{Channel: "admin"}, "req-setting"
+		},
+	}
+	srv := httptest.NewServer(handler)
+	defer srv.Close()
+	client, err := sdk.NewClientWithResponses(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	current, err := client.GetInformationQuerySettingsWithResponse(ctx)
+	if err != nil || current.StatusCode() != 200 || current.JSON200 == nil || current.JSON200.Revision != "0" || current.JSON200.RetentionMonths != 12 {
+		t.Fatalf("failed to read effective defaults: %v", err)
+	}
+	params := sdk.ReplaceInformationQuerySettingsParams{IdempotencyKey: "new-change"}
+	body := sdk.InformationQuerySettingsUpdate{ExpectedRevision: "0", PrunePaused: true, RetentionMonths: 12}
+	next, err := client.ReplaceInformationQuerySettingsWithResponse(ctx, &params, body)
+	if err != nil || next.StatusCode() != 200 || next.JSON200 == nil || next.JSON200.Revision != "1" || !next.JSON200.PrunePaused {
+		t.Fatalf("settings update failed: %v", err)
+	}
+	params.IdempotencyKey = "existing-key"
+	conflict, err := client.ReplaceInformationQuerySettingsWithResponse(ctx, &params, body)
+	if err != nil || conflict.StatusCode() != 409 || conflict.JSON409 == nil || conflict.JSON409.Code != "conflict" {
+		t.Fatalf("revision conflict not exposed: %v", err)
 	}
 }

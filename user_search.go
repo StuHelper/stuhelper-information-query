@@ -42,11 +42,18 @@ type UserSearchResult struct {
 	HasMore bool        `json:"has_more"`
 }
 
+type UserSearchOptions struct {
+	Scope               admin.Scope
+	Limit               int
+	Selector            bool
+	IncludeVerification bool
+}
+
 // UserDirectory implements current identity lookup through the modules that own
 // each identifier. It applies the supplied school and group before limiting
 // records. The browser never supplies the scope.
 type UserDirectory interface {
-	SearchUsers(context.Context, account.Principal, string, admin.Scope, int) ([]UserMatch, bool, error)
+	SearchUsers(context.Context, account.Principal, string, UserSearchOptions) ([]UserMatch, bool, error)
 	ContainsUser(context.Context, account.Principal, string, admin.Scope) (bool, error)
 }
 
@@ -58,7 +65,7 @@ type searchPermission struct {
 
 var detailSearchPermission = searchPermission{"information-query.profiles.read", "profiles", false}
 
-// These permissions correspond to Admin operations that need to select a user.
+// These permissions correspond to Admin operations that need a user identifier.
 var selectorPermissions = []searchPermission{
 	detailSearchPermission,
 	{"information-query.audit.read", "*", false},
@@ -161,14 +168,14 @@ func (s Service) SearchUsers(ctx context.Context, p account.Principal, id string
 				a.Basis = append(a.Basis, "information-query.verification.read")
 			}
 		}
-		rows, more, err := s.Users.SearchUsers(ctx, p, value, scope, limit)
+		rows, more, err := s.Users.SearchUsers(ctx, p, value, UserSearchOptions{Scope: scope, Limit: limit, Selector: selector, IncludeVerification: verificationAllowed})
 		if err != nil {
 			return out, s.providerQueryError(err, id, "profiles", "", 0)
 		}
 		if len(rows) > limit {
 			return out, detailErr(ErrUnavailable, "provider_unavailable", "profiles", "")
 		}
-		out.HasMore = out.HasMore || more
+		allAuthorized := true
 		for _, row := range rows {
 			if !validUserMatch(row) {
 				return out, detailErr(ErrUnavailable, "provider_unavailable", "profiles", "")
@@ -179,6 +186,7 @@ func (s Service) SearchUsers(ctx context.Context, p account.Principal, id string
 					return out, detailErr(ErrUnavailable, "auth_unavailable", "profiles", "")
 				}
 				if !allowed {
+					allAuthorized = false
 					continue
 				}
 			}
@@ -195,6 +203,7 @@ func (s Service) SearchUsers(ctx context.Context, p account.Principal, id string
 			a.Targets = append(a.Targets, row.Account)
 			out.Items = append(out.Items, userMatchView(row, selector, verificationAllowed))
 		}
+		out.HasMore = out.HasMore || (more && allAuthorized)
 	}
 	a.Count = len(out.Items)
 	return out, nil

@@ -11,6 +11,7 @@ import (
 var (
 	ErrInvalid         = admin.ErrInvalid
 	ErrForbidden       = admin.ErrForbidden
+	ErrConflict        = admin.ErrConflict
 	ErrUnauthenticated = admin.ErrUnauthenticated
 	ErrUnavailable     = admin.ErrUnavailable
 )
@@ -98,6 +99,7 @@ type Provider interface {
 }
 type Audit struct {
 	ID              string                   `json:"id"`
+	Revision        string                   `json:"revision,omitempty"`
 	Actor           string                   `json:"actor"`
 	RequestID       string                   `json:"request_id"`
 	Purpose         string                   `json:"purpose,omitempty"`
