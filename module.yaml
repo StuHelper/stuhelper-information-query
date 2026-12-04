@@ -51,8 +51,8 @@ scenario_tests:
   IQ-06:
     - account_query_test.go#TestQueryRequiresCanonicalAccount
     - service_test.go#TestSensitiveMaskAuditAndFailure
-    - service_test.go#TestStructuredPurposeAndExternalTicket
-    - httpapi/request_test.go#TestQueryAndAuditRejectFreeFormPurposeWithoutStoringIt
+    - service_test.go#TestAutomaticAuditForQueryAndAuditRead
+    - httpapi/request_test.go#TestQueryAndAuditRejectRemovedReasonFieldsWithoutStoringThem
     - service_test.go#TestAuditFieldsExcludeMaskedAndBusinessAndDeniedResult
     - httpapi/handler_test.go#TestHTTPEndpointsStatusCodesAndOpenAPIContract
     - preview_test.go#TestBoundedBatchPreviewAuthorizationMaskingAndAudit
@@ -99,3 +99,11 @@ scenario_tests:
     - preview_test.go#TestBoundedBatchPreviewAuthorizationMaskingAndAudit
     - httpapi/handler_test.go#TestBatchPreviewHTTPRejectsSensitiveFieldsAndSupportsSDK
     - postgres/preview_test.go#TestBatchPreviewSanitizesStoredAggregateAndProviderAudit
+  IQ-13:
+    - user_search_test.go#TestUserSearchUsesCurrentSchoolScopeAndCommitsAudit
+    - user_search_test.go#TestUserSelectorUsesRolePermissionWithoutDetailedDisclosure
+    - httpapi/handler_test.go#TestAdminUserSearchSDKAndRequestBoundaries
+  IQ-14:
+    - settings_test.go#TestLiveSettingsRequireSiteAuthorizationAndConfiguredBot
+    - postgres/settings_test.go#TestSettingsRevisionIdempotencyAndAuditTransaction
+    - httpapi/handler_test.go#TestLiveSettingsSDKAndRevisionConflict

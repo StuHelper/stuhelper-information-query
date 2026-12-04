@@ -88,6 +88,9 @@ func SanitizeAudit(a Audit) Audit {
 	if !slices.Contains(auditActions, a.Action) {
 		a.Action = "unknown"
 	}
+	if _, ok := parseSettingsRevision(a.Revision); a.Action != "settings.update" || !ok {
+		a.Revision = ""
+	}
 	switch {
 	case a.Action == "batch.preview", a.Action == "provider.query" && a.Purpose == batchPreviewPurpose:
 		a = sanitizePreviewAudit(a)

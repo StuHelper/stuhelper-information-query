@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "StuHelper Information Query",
-    "version": "0.4.0"
+    "version": "0.6.0"
   },
   "paths": {
     "/api/v1/information-query/query": {
@@ -365,6 +365,300 @@
           }
         }
       }
+    },
+    "/api/v1/information-query/users/search": {
+      "post": {
+        "operationId": "searchAdminUsers",
+        "description": "Search current user identities by QQ number, student number, phone, email, nickname or short ID. Only the authenticated Admin channel is accepted. The server uses the caller's current authorized scopes. The request body is not logged. Results are returned only after audit commits.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserSearchRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserSearchResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin user search is forbidden in this context.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependency or audit unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Method not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Allow": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "POST"
+                  ]
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Expected application/json",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/information-query/admin/settings": {
+      "get": {
+        "operationId": "getInformationQuerySettings",
+        "description": "Read live settings. Before the first committed update, values come from host startup defaults.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InformationQuerySettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only an authorized site-wide administrator may manage these settings.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization or settings storage unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Method not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Allow": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "GET, PUT"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "replaceInformationQuerySettings",
+        "description": "Replace live settings using the current revision and an idempotency key. The audit record and the settings change commit together.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InformationQuerySettingsUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InformationQuerySettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only an authorized site-wide administrator may manage these settings.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization or settings storage unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Method not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Allow": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "GET, PUT"
+                  ]
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Expected application/json",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The revision changed, or the idempotency key already identifies a different update.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "security": [
@@ -413,7 +707,7 @@
               "qq",
               "account"
             ],
-            "description": "Lead kind: name, student_id (requires explicit school), staff_id (faculty/staff identifier, requires explicit school), qq, or full account key."
+            "description": "Lead kind: name, student_id, staff_id, qq, or full account key. Student or staff identifiers require a single school, supplied explicitly where no authorized single-school default applies."
           },
           "value": {
             "type": "string",
@@ -422,7 +716,8 @@
             "description": "Canonical platform issuer:subject key for account (up to 2048 ASCII bytes). Other clues allow up to 256 Unicode code points."
           },
           "scope": {
-            "$ref": "#/components/schemas/Scope"
+            "$ref": "#/components/schemas/Scope",
+            "description": "Optional for Admin. Omission uses the server's default authorized scope. Bot queries must supply their delivery scope."
           },
           "domains": {
             "type": "array",
@@ -457,12 +752,6 @@
             },
             "description": "Sensitive categories require the caller's permission and committed audit. Group delivery rejects all categories and requires the scope to match the authenticated conversation."
           },
-          "purpose": {
-            "$ref": "#/components/schemas/Purpose"
-          },
-          "ticket_reference": {
-            "$ref": "#/components/schemas/TicketReference"
-          },
           "limit": {
             "type": "integer",
             "minimum": 1,
@@ -478,9 +767,7 @@
         "required": [
           "kind",
           "value",
-          "scope",
           "domains",
-          "purpose",
           "limit"
         ],
         "not": {
@@ -649,13 +936,8 @@
         "additionalProperties": false,
         "properties": {
           "scope": {
-            "$ref": "#/components/schemas/Scope"
-          },
-          "purpose": {
-            "$ref": "#/components/schemas/Purpose"
-          },
-          "ticket_reference": {
-            "$ref": "#/components/schemas/TicketReference"
+            "$ref": "#/components/schemas/Scope",
+            "description": "Optional for Admin. Omission uses the server's default authorized scope. Bot queries must supply their delivery scope."
           },
           "after": {
             "type": "string",
@@ -687,6 +969,8 @@
               "audit.rejected",
               "provider.query",
               "batch.preview",
+              "users.search",
+              "settings.update",
               "unknown"
             ]
           },
@@ -724,8 +1008,6 @@
           }
         },
         "required": [
-          "scope",
-          "purpose",
           "limit"
         ]
       },
@@ -751,7 +1033,7 @@
               "compliance",
               "batch_preview"
             ],
-            "description": "Structured audit purpose. Batch preview uses a fixed purpose. An entry without a validated category omits this field."
+            "description": "System-generated audit category or a structured category retained on historical entries."
           },
           "scope": {
             "$ref": "#/components/schemas/Scope"
@@ -777,6 +1059,8 @@
               "audit.rejected",
               "provider.query",
               "batch.preview",
+              "users.search",
+              "settings.update",
               "unknown"
             ]
           },
@@ -850,6 +1134,11 @@
           },
           "reason": {
             "$ref": "#/components/schemas/ErrorReason"
+          },
+          "revision": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,18})$",
+            "description": "Committed configuration revision for settings updates."
           }
         },
         "required": [
@@ -1109,7 +1398,8 @@
             "description": "Up to 20 unique leads of the same kind, each at most 256 Unicode code points, including account keys. The authorized requester receives each original value in the corresponding response entry."
           },
           "scope": {
-            "$ref": "#/components/schemas/Scope"
+            "$ref": "#/components/schemas/Scope",
+            "description": "Optional. Omission uses the server's default authorized scope."
           },
           "domains": {
             "type": "array",
@@ -1142,7 +1432,6 @@
         "required": [
           "kind",
           "values",
-          "scope",
           "domains"
         ],
         "description": "The JSON request body is limited to 80 KiB, including JSON escapes. The server records a fixed batch-preview purpose."
@@ -1278,16 +1567,6 @@
           "truncated"
         ]
       },
-      "Purpose": {
-        "type": "string",
-        "enum": [
-          "support",
-          "moderation",
-          "investigation",
-          "compliance"
-        ],
-        "description": "Structured reason for the authorized query or audit review."
-      },
       "TicketReference": {
         "type": "string",
         "pattern": "^[A-Z][A-Z0-9]{1,15}-[1-9][0-9]{0,18}$",
@@ -1319,9 +1598,189 @@
           "group_sensitive_forbidden",
           "group_scope_forbidden",
           "group_unavailable",
-          "invalid_lead"
+          "invalid_lead",
+          "bot_not_configured"
         ],
         "description": "Machine-readable failure cause for localized recovery guidance."
+      },
+      "UserSearchRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "query"
+        ],
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "QQ number, student number, phone, email, nickname or short ID."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 20
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "details",
+              "selector"
+            ],
+            "default": "details",
+            "description": "Details requires information-query access. Selector uses authorization for Admin operations that need a user identifier and returns only basic identifying labels."
+          }
+        }
+      },
+      "UserSearchResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "has_more"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "$ref": "#/components/schemas/UserMatch"
+            }
+          },
+          "has_more": {
+            "type": "boolean",
+            "description": "More authorized matches exist. Narrow the search to distinguish them."
+          }
+        }
+      },
+      "UserMatch": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "account",
+          "nickname",
+          "short_id"
+        ],
+        "properties": {
+          "account": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "Opaque reference for Admin operations. Clients do not display it."
+          },
+          "nickname": {
+            "type": "string",
+            "maxLength": 256,
+            "description": "Display name."
+          },
+          "short_id": {
+            "type": "string",
+            "maxLength": 256,
+            "description": "Short account identifier."
+          },
+          "school": {
+            "type": "string",
+            "maxLength": 256,
+            "description": "School label within the current administrative scope."
+          },
+          "verification_status": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "Current verification status, when available and authorized."
+          },
+          "phone": {
+            "type": "string",
+            "maxLength": 256,
+            "description": "Masked phone number when available."
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 256,
+            "description": "Masked email when available."
+          },
+          "qq": {
+            "type": "string",
+            "maxLength": 256,
+            "description": "Masked QQ number when available."
+          },
+          "phone_bound": {
+            "type": "boolean",
+            "description": "Whether a phone is bound, when known."
+          },
+          "email_bound": {
+            "type": "boolean",
+            "description": "Whether email is bound, when known."
+          },
+          "qq_bound": {
+            "type": "boolean",
+            "description": "Whether QQ is bound, when known."
+          }
+        }
+      },
+      "InformationQuerySettings": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "revision",
+          "bot_enabled",
+          "retention_months",
+          "prune_paused",
+          "bot_configured"
+        ],
+        "properties": {
+          "revision": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,18})$"
+          },
+          "bot_enabled": {
+            "type": "boolean",
+            "description": "Enable authenticated bot information queries when bot authentication is configured."
+          },
+          "retention_months": {
+            "type": "integer",
+            "minimum": 12,
+            "maximum": 120,
+            "description": "Audit retention period in calendar months."
+          },
+          "prune_paused": {
+            "type": "boolean",
+            "description": "Pause scheduled audit pruning."
+          },
+          "bot_configured": {
+            "type": "boolean",
+            "description": "Whether this host has valid bot authentication configuration."
+          }
+        }
+      },
+      "InformationQuerySettingsUpdate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "expected_revision",
+          "bot_enabled",
+          "retention_months",
+          "prune_paused"
+        ],
+        "properties": {
+          "expected_revision": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,18})$"
+          },
+          "bot_enabled": {
+            "type": "boolean",
+            "description": "Enable authenticated bot information queries when bot authentication is configured."
+          },
+          "retention_months": {
+            "type": "integer",
+            "minimum": 12,
+            "maximum": 120,
+            "description": "Audit retention period in calendar months."
+          },
+          "prune_paused": {
+            "type": "boolean",
+            "description": "Pause scheduled audit pruning."
+          }
+        }
       }
     },
     "securitySchemes": {

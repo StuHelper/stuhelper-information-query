@@ -172,7 +172,6 @@ func TestSensitiveResponseRequiresCommittedAudit(t *testing.T) {
 	if !errors.Is(e, iq.ErrForbidden) || recordCount(out) != 0 {
 		t.Fatal("enabled group received a sensitive result", e)
 	}
-	q.TicketReference = "OPS-1234"
 	out, e = s.Query(ctx, account.Principal{Issuer: "test", Subject: "operator"}, reqID, iq.Delivery{Channel: "admin"}, q)
 	if e != nil || recordCount(out) != 1 || out.Groups[0].Items[0].Fields[0].Value != "123456789" {
 		t.Fatal(e)
@@ -181,7 +180,7 @@ func TestSensitiveResponseRequiresCommittedAudit(t *testing.T) {
 	var raw string
 	e = pool.QueryRow(ctx, `SELECT count(*),string_agg(body::text,'') FROM information_query.audit WHERE body->>'request_id'=$1`, reqID).Scan(&count, &raw)
 	if e != nil || count != 3 || strings.Contains(raw, "123456789") || !strings.Contains(raw, (account.Principal{Issuer: "test", Subject: "user"}).Key()) ||
-		!strings.Contains(raw, "group_sensitive_forbidden") || !strings.Contains(raw, "bot_disabled") || !strings.Contains(raw, "OPS-1234") {
+		!strings.Contains(raw, "group_sensitive_forbidden") || !strings.Contains(raw, "bot_disabled") {
 		t.Fatal("audit commit/content", count, e)
 	}
 	// A real database rejection must suppress the already-fetched sensitive result.
@@ -302,7 +301,7 @@ func TestNilPoolReturnsUnavailable(t *testing.T) {
 	}
 	svc := iq.Service{Auth: allow{}, Repo: postgres.Repository{}}
 	actor := account.Principal{Issuer: "test", Subject: "operator"}
-	if _, e := svc.Audit(ctx, actor, "nil-audit", iq.AuditFilter{Scope: admin.Global, Purpose: "investigation", Limit: 1}); !errors.Is(e, iq.ErrUnavailable) {
+	if _, e := svc.Audit(ctx, actor, "nil-audit", iq.AuditFilter{Scope: admin.Global, Limit: 1}); !errors.Is(e, iq.ErrUnavailable) {
 		t.Fatalf("Service.Audit nil pool: got %v, want ErrUnavailable", e)
 	}
 }
@@ -350,10 +349,9 @@ func TestAuditDescendingPaginationTerminatesUnderSelfAudit(t *testing.T) {
 			t.Fatalf("audit pagination entered self-audit loop after %d pages", pages)
 		}
 		page, err := svc.Audit(ctx, actor, "audit-page", iq.AuditFilter{
-			Scope:   sc,
-			Purpose: "investigation",
-			After:   after,
-			Limit:   1,
+			Scope: sc,
+			After: after,
+			Limit: 1,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -1095,11 +1093,10 @@ func TestAuditNewestFirstPaginationAndMultidimensionalFilters(t *testing.T) {
 	after := ""
 	for step := 0; step < 10; step++ {
 		page, err := svc.Audit(ctx, account.Principal{Issuer: "issuer", Subject: "auditor"}, "audit-req", iq.AuditFilter{
-			Scope:   testScope,
-			Purpose: "investigation",
-			After:   after,
-			Limit:   1,
-			Action:  "query",
+			Scope:  testScope,
+			After:  after,
+			Limit:  1,
+			Action: "query",
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -1122,7 +1119,6 @@ func TestAuditNewestFirstPaginationAndMultidimensionalFilters(t *testing.T) {
 	until := base.Add(2 * time.Minute)
 	filtered, err := svc.Audit(ctx, account.Principal{Issuer: "issuer", Subject: "auditor"}, "audit-filter", iq.AuditFilter{
 		Scope:        admin.Scope{School: "filter-school", Group: "*", Module: "*"},
-		Purpose:      "investigation",
 		Limit:        20,
 		Actor:        "issuer:admin-1",
 		Target:       "issuer:student-b",
@@ -1137,7 +1133,6 @@ func TestAuditNewestFirstPaginationAndMultidimensionalFilters(t *testing.T) {
 	}
 	denied, err := svc.Audit(ctx, account.Principal{Issuer: "issuer", Subject: "auditor"}, "audit-denied", iq.AuditFilter{
 		Scope:   testScope,
-		Purpose: "investigation",
 		Limit:   20,
 		Result:  "denied",
 		Channel: "bot_group",

@@ -19,13 +19,15 @@ import (
 
 // Defines values for AuditAction.
 const (
-	AuditActionAuditQuery    AuditAction = "audit.query"
-	AuditActionAuditRejected AuditAction = "audit.rejected"
-	AuditActionBatchPreview  AuditAction = "batch.preview"
-	AuditActionProviderQuery AuditAction = "provider.query"
-	AuditActionQuery         AuditAction = "query"
-	AuditActionQueryRejected AuditAction = "query.rejected"
-	AuditActionUnknown       AuditAction = "unknown"
+	AuditActionAuditQuery     AuditAction = "audit.query"
+	AuditActionAuditRejected  AuditAction = "audit.rejected"
+	AuditActionBatchPreview   AuditAction = "batch.preview"
+	AuditActionProviderQuery  AuditAction = "provider.query"
+	AuditActionQuery          AuditAction = "query"
+	AuditActionQueryRejected  AuditAction = "query.rejected"
+	AuditActionSettingsUpdate AuditAction = "settings.update"
+	AuditActionUnknown        AuditAction = "unknown"
+	AuditActionUsersSearch    AuditAction = "users.search"
 )
 
 // Valid indicates whether the value is a known member of the AuditAction enum.
@@ -43,7 +45,11 @@ func (e AuditAction) Valid() bool {
 		return true
 	case AuditActionQueryRejected:
 		return true
+	case AuditActionSettingsUpdate:
+		return true
 	case AuditActionUnknown:
+		return true
+	case AuditActionUsersSearch:
 		return true
 	default:
 		return false
@@ -184,13 +190,15 @@ func (e AuditResult) Valid() bool {
 
 // Defines values for AuditFilterAction.
 const (
-	AuditFilterActionAuditQuery    AuditFilterAction = "audit.query"
-	AuditFilterActionAuditRejected AuditFilterAction = "audit.rejected"
-	AuditFilterActionBatchPreview  AuditFilterAction = "batch.preview"
-	AuditFilterActionProviderQuery AuditFilterAction = "provider.query"
-	AuditFilterActionQuery         AuditFilterAction = "query"
-	AuditFilterActionQueryRejected AuditFilterAction = "query.rejected"
-	AuditFilterActionUnknown       AuditFilterAction = "unknown"
+	AuditFilterActionAuditQuery     AuditFilterAction = "audit.query"
+	AuditFilterActionAuditRejected  AuditFilterAction = "audit.rejected"
+	AuditFilterActionBatchPreview   AuditFilterAction = "batch.preview"
+	AuditFilterActionProviderQuery  AuditFilterAction = "provider.query"
+	AuditFilterActionQuery          AuditFilterAction = "query"
+	AuditFilterActionQueryRejected  AuditFilterAction = "query.rejected"
+	AuditFilterActionSettingsUpdate AuditFilterAction = "settings.update"
+	AuditFilterActionUnknown        AuditFilterAction = "unknown"
+	AuditFilterActionUsersSearch    AuditFilterAction = "users.search"
 )
 
 // Valid indicates whether the value is a known member of the AuditFilterAction enum.
@@ -208,7 +216,11 @@ func (e AuditFilterAction) Valid() bool {
 		return true
 	case AuditFilterActionQueryRejected:
 		return true
+	case AuditFilterActionSettingsUpdate:
+		return true
 	case AuditFilterActionUnknown:
+		return true
+	case AuditFilterActionUsersSearch:
 		return true
 	default:
 		return false
@@ -543,6 +555,7 @@ const (
 	ErrorReasonAuthUnavailable         ErrorReason = "auth_unavailable"
 	ErrorReasonBotDisabled             ErrorReason = "bot_disabled"
 	ErrorReasonBotForbidden            ErrorReason = "bot_forbidden"
+	ErrorReasonBotNotConfigured        ErrorReason = "bot_not_configured"
 	ErrorReasonCandidateChanged        ErrorReason = "candidate_changed"
 	ErrorReasonCatalogSelfOnly         ErrorReason = "catalog_self_only"
 	ErrorReasonChannelForbidden        ErrorReason = "channel_forbidden"
@@ -575,6 +588,8 @@ func (e ErrorReason) Valid() bool {
 	case ErrorReasonBotDisabled:
 		return true
 	case ErrorReasonBotForbidden:
+		return true
+	case ErrorReasonBotNotConfigured:
 		return true
 	case ErrorReasonCandidateChanged:
 		return true
@@ -638,30 +653,6 @@ func (e FieldCategory) Valid() bool {
 	case FieldCategoryMaterial:
 		return true
 	case FieldCategoryRefundPayee:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for Purpose.
-const (
-	PurposeCompliance    Purpose = "compliance"
-	PurposeInvestigation Purpose = "investigation"
-	PurposeModeration    Purpose = "moderation"
-	PurposeSupport       Purpose = "support"
-)
-
-// Valid indicates whether the value is a known member of the Purpose enum.
-func (e Purpose) Valid() bool {
-	switch e {
-	case PurposeCompliance:
-		return true
-	case PurposeInvestigation:
-		return true
-	case PurposeModeration:
-		return true
-	case PurposeSupport:
 		return true
 	default:
 		return false
@@ -752,6 +743,24 @@ func (e QueryKind) Valid() bool {
 	}
 }
 
+// Defines values for UserSearchRequestMode.
+const (
+	Details  UserSearchRequestMode = "details"
+	Selector UserSearchRequestMode = "selector"
+)
+
+// Valid indicates whether the value is a known member of the UserSearchRequestMode enum.
+func (e UserSearchRequestMode) Valid() bool {
+	switch e {
+	case Details:
+		return true
+	case Selector:
+		return true
+	default:
+		return false
+	}
+}
+
 // Audit defines model for Audit.
 type Audit struct {
 	Action    AuditAction   `json:"action"`
@@ -769,16 +778,19 @@ type Audit struct {
 	// LeadKind Input kind for a batch preview audit when the kind is recognized.
 	LeadKind *AuditLeadKind `json:"lead_kind,omitempty"`
 
-	// Purpose Structured audit purpose. Batch preview uses a fixed purpose. An entry without a validated category omits this field.
+	// Purpose System-generated audit category or a structured category retained on historical entries.
 	Purpose *AuditPurpose `json:"purpose,omitempty"`
 
 	// Reason Machine-readable failure cause for localized recovery guidance.
-	Reason      *ErrorReason `json:"reason,omitempty"`
-	RequestId   string       `json:"request_id"`
-	Result      AuditResult  `json:"result"`
-	Scope       Scope        `json:"scope"`
-	TargetGroup string       `json:"target_group"`
-	Targets     []string     `json:"targets"`
+	Reason    *ErrorReason `json:"reason,omitempty"`
+	RequestId string       `json:"request_id"`
+	Result    AuditResult  `json:"result"`
+
+	// Revision Committed configuration revision for settings updates.
+	Revision    *string  `json:"revision,omitempty"`
+	Scope       Scope    `json:"scope"`
+	TargetGroup string   `json:"target_group"`
+	Targets     []string `json:"targets"`
 
 	// TicketReference External work item identifier, for example OPS-1234. Use the assigned case identifier without query values or notes.
 	TicketReference *TicketReference `json:"ticket_reference,omitempty"`
@@ -796,7 +808,7 @@ type AuditFields string
 // AuditLeadKind Input kind for a batch preview audit when the kind is recognized.
 type AuditLeadKind string
 
-// AuditPurpose Structured audit purpose. Batch preview uses a fixed purpose. An entry without a validated category omits this field.
+// AuditPurpose System-generated audit category or a structured category retained on historical entries.
 type AuditPurpose string
 
 // AuditResult defines model for Audit.Result.
@@ -823,18 +835,12 @@ type AuditFilter struct {
 	CreatedUntil *time.Time `json:"created_until,omitempty"`
 	Limit        int        `json:"limit"`
 
-	// Purpose Structured reason for the authorized query or audit review.
-	Purpose Purpose `json:"purpose"`
-
 	// Result Optional execution result filter.
 	Result *AuditFilterResult `json:"result,omitempty"`
-	Scope  Scope              `json:"scope"`
+	Scope  *Scope             `json:"scope,omitempty"`
 
 	// Target Optional target account key matched against recorded audit targets.
 	Target *string `json:"target,omitempty"`
-
-	// TicketReference External work item identifier, for example OPS-1234. Use the assigned case identifier without query values or notes.
-	TicketReference *TicketReference `json:"ticket_reference,omitempty"`
 }
 
 // AuditFilterAction Optional audit action filter.
@@ -870,7 +876,7 @@ type BatchPreviewEntry struct {
 type BatchPreviewRequest struct {
 	Domains []BatchPreviewRequestDomains `json:"domains"`
 	Kind    BatchPreviewRequestKind      `json:"kind"`
-	Scope   Scope                        `json:"scope"`
+	Scope   *Scope                       `json:"scope,omitempty"`
 
 	// Values Up to 20 unique leads of the same kind, each at most 256 Unicode code points, including account keys. The authorized requester receives each original value in the corresponding response entry.
 	Values []string `json:"values"`
@@ -1009,8 +1015,34 @@ type Field struct {
 // FieldCategory defines model for Field.Category.
 type FieldCategory string
 
-// Purpose Structured reason for the authorized query or audit review.
-type Purpose string
+// InformationQuerySettings defines model for InformationQuerySettings.
+type InformationQuerySettings struct {
+	// BotConfigured Whether this host has valid bot authentication configuration.
+	BotConfigured bool `json:"bot_configured"`
+
+	// BotEnabled Enable authenticated bot information queries when bot authentication is configured.
+	BotEnabled bool `json:"bot_enabled"`
+
+	// PrunePaused Pause scheduled audit pruning.
+	PrunePaused bool `json:"prune_paused"`
+
+	// RetentionMonths Audit retention period in calendar months.
+	RetentionMonths int    `json:"retention_months"`
+	Revision        string `json:"revision"`
+}
+
+// InformationQuerySettingsUpdate defines model for InformationQuerySettingsUpdate.
+type InformationQuerySettingsUpdate struct {
+	// BotEnabled Enable authenticated bot information queries when bot authentication is configured.
+	BotEnabled       bool   `json:"bot_enabled"`
+	ExpectedRevision string `json:"expected_revision"`
+
+	// PrunePaused Pause scheduled audit pruning.
+	PrunePaused bool `json:"prune_paused"`
+
+	// RetentionMonths Audit retention period in calendar months.
+	RetentionMonths int `json:"retention_months"`
+}
 
 // Query defines model for Query.
 type Query struct {
@@ -1021,18 +1053,12 @@ type Query struct {
 	// Fields Sensitive categories require the caller's permission and committed audit. Group delivery rejects all categories and requires the scope to match the authenticated conversation.
 	Fields *[]QueryFields `json:"fields,omitempty"`
 
-	// Kind Lead kind: name, student_id (requires explicit school), staff_id (faculty/staff identifier, requires explicit school), qq, or full account key.
+	// Kind Lead kind: name, student_id, staff_id, qq, or full account key. Student or staff identifiers require a single school, supplied explicitly where no authorized single-school default applies.
 	Kind QueryKind `json:"kind"`
 
 	// Limit Total returned domain records, across all candidate groups. Candidate groups are capped at 50; processing budget may produce a shorter page.
-	Limit int `json:"limit"`
-
-	// Purpose Structured reason for the authorized query or audit review.
-	Purpose Purpose `json:"purpose"`
-	Scope   Scope   `json:"scope"`
-
-	// TicketReference External work item identifier, for example OPS-1234. Use the assigned case identifier without query values or notes.
-	TicketReference *TicketReference `json:"ticket_reference,omitempty"`
+	Limit int    `json:"limit"`
+	Scope *Scope `json:"scope,omitempty"`
 
 	// Value Canonical platform issuer:subject key for account (up to 2048 ASCII bytes). Other clues allow up to 256 Unicode code points.
 	Value string `json:"value"`
@@ -1044,7 +1070,7 @@ type QueryDomains string
 // QueryFields defines model for Query.Fields.
 type QueryFields string
 
-// QueryKind Lead kind: name, student_id (requires explicit school), staff_id (faculty/staff identifier, requires explicit school), qq, or full account key.
+// QueryKind Lead kind: name, student_id, staff_id, qq, or full account key. Student or staff identifiers require a single school, supplied explicitly where no authorized single-school default applies.
 type QueryKind string
 
 // Record defines model for Record.
@@ -1077,6 +1103,71 @@ type Scope struct {
 // TicketReference External work item identifier, for example OPS-1234. Use the assigned case identifier without query values or notes.
 type TicketReference = string
 
+// UserMatch defines model for UserMatch.
+type UserMatch struct {
+	// Account Opaque reference for Admin operations. Clients do not display it.
+	Account string `json:"account"`
+
+	// Email Masked email when available.
+	Email *string `json:"email,omitempty"`
+
+	// EmailBound Whether email is bound, when known.
+	EmailBound *bool `json:"email_bound,omitempty"`
+
+	// Nickname Display name.
+	Nickname string `json:"nickname"`
+
+	// Phone Masked phone number when available.
+	Phone *string `json:"phone,omitempty"`
+
+	// PhoneBound Whether a phone is bound, when known.
+	PhoneBound *bool `json:"phone_bound,omitempty"`
+
+	// Qq Masked QQ number when available.
+	Qq *string `json:"qq,omitempty"`
+
+	// QqBound Whether QQ is bound, when known.
+	QqBound *bool `json:"qq_bound,omitempty"`
+
+	// School School label within the current administrative scope.
+	School *string `json:"school,omitempty"`
+
+	// ShortId Short account identifier.
+	ShortId string `json:"short_id"`
+
+	// VerificationStatus Current verification status, when available and authorized.
+	VerificationStatus *string `json:"verification_status,omitempty"`
+}
+
+// UserSearchRequest defines model for UserSearchRequest.
+type UserSearchRequest struct {
+	Limit *int `json:"limit,omitempty"`
+
+	// Mode Details requires information-query access. Selector uses authorization for Admin operations that need a user identifier and returns only basic identifying labels.
+	Mode *UserSearchRequestMode `json:"mode,omitempty"`
+
+	// Query QQ number, student number, phone, email, nickname or short ID.
+	Query string `json:"query"`
+}
+
+// UserSearchRequestMode Details requires information-query access. Selector uses authorization for Admin operations that need a user identifier and returns only basic identifying labels.
+type UserSearchRequestMode string
+
+// UserSearchResult defines model for UserSearchResult.
+type UserSearchResult struct {
+	// HasMore More authorized matches exist. Narrow the search to distinguish them.
+	HasMore bool        `json:"has_more"`
+	Items   []UserMatch `json:"items"`
+}
+
+// ReplaceInformationQuerySettingsParams defines parameters for ReplaceInformationQuerySettings.
+type ReplaceInformationQuerySettingsParams struct {
+	IdempotencyKey string `json:"Idempotency-Key"`
+}
+
+// ReplaceInformationQuerySettingsJSONRequestBody defines body for ReplaceInformationQuerySettings for application/json ContentType.
+type ReplaceInformationQuerySettingsJSONRequestBody = InformationQuerySettingsUpdate
+
 // QueryInformationAuditJSONRequestBody defines body for QueryInformationAudit for application/json ContentType.
 type QueryInformationAuditJSONRequestBody = AuditFilter
 
@@ -1088,6 +1179,9 @@ type PreviewInformationBatchJSONRequestBody = BatchPreviewRequest
 
 // QueryInformationJSONRequestBody defines body for QueryInformation for application/json ContentType.
 type QueryInformationJSONRequestBody = Query
+
+// SearchAdminUsersJSONRequestBody defines body for SearchAdminUsers for application/json ContentType.
+type SearchAdminUsersJSONRequestBody = UserSearchRequest
 
 // RequestEditorFn is the function signature for the RequestEditor callback function
 type RequestEditorFn func(ctx context.Context, req *http.Request) error
@@ -1163,6 +1257,23 @@ func WithRequestEditorFn(fn RequestEditorFn) ClientOption {
 // The interface specification for the client above.
 type ClientInterface interface {
 
+	// GetInformationQuerySettings performs a GET /api/v1/information-query/admin/settings (the `GetInformationQuerySettings` operationId) request.
+	//
+	// Read live settings. Before the first committed update, values come from host startup defaults.
+	GetInformationQuerySettings(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReplaceInformationQuerySettingsWithBody performs a PUT /api/v1/information-query/admin/settings (the `ReplaceInformationQuerySettings` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Replace live settings using the current revision and an idempotency key. The audit record and the settings change commit together.
+	ReplaceInformationQuerySettingsWithBody(ctx context.Context, params *ReplaceInformationQuerySettingsParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReplaceInformationQuerySettings performs a PUT /api/v1/information-query/admin/settings (the `ReplaceInformationQuerySettings` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Replace live settings using the current revision and an idempotency key. The audit record and the settings change commit together.
+	ReplaceInformationQuerySettings(ctx context.Context, params *ReplaceInformationQuerySettingsParams, body ReplaceInformationQuerySettingsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// QueryInformationAuditWithBody performs a POST /api/v1/information-query/audit/query (the `QueryInformationAudit` operationId) request,
 	// with any type of body and a specified content type.
 	//
@@ -1210,6 +1321,65 @@ type ClientInterface interface {
 	//
 	// Authenticated principal and delivery channel are supplied by trusted host middleware. Query values must not be logged. Sensitive data is released only after audit commits.
 	QueryInformation(ctx context.Context, body QueryInformationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SearchAdminUsersWithBody performs a POST /api/v1/information-query/users/search (the `SearchAdminUsers` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Search current user identities by QQ number, student number, phone, email, nickname or short ID. Only the authenticated Admin channel is accepted. The server uses the caller's current authorized scopes. The request body is not logged. Results are returned only after audit commits.
+	SearchAdminUsersWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SearchAdminUsers performs a POST /api/v1/information-query/users/search (the `SearchAdminUsers` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Search current user identities by QQ number, student number, phone, email, nickname or short ID. Only the authenticated Admin channel is accepted. The server uses the caller's current authorized scopes. The request body is not logged. Results are returned only after audit commits.
+	SearchAdminUsers(ctx context.Context, body SearchAdminUsersJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+}
+
+// GetInformationQuerySettings performs a GET /api/v1/information-query/admin/settings (the `GetInformationQuerySettings` operationId) request.
+//
+// Read live settings. Before the first committed update, values come from host startup defaults.
+func (c *Client) GetInformationQuerySettings(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetInformationQuerySettingsRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReplaceInformationQuerySettingsWithBody performs a PUT /api/v1/information-query/admin/settings (the `ReplaceInformationQuerySettings` operationId) request,
+// with any type of body and a specified content type.
+//
+// Replace live settings using the current revision and an idempotency key. The audit record and the settings change commit together.
+func (c *Client) ReplaceInformationQuerySettingsWithBody(ctx context.Context, params *ReplaceInformationQuerySettingsParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReplaceInformationQuerySettingsRequestWithBody(c.Server, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReplaceInformationQuerySettings performs a PUT /api/v1/information-query/admin/settings (the `ReplaceInformationQuerySettings` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Replace live settings using the current revision and an idempotency key. The audit record and the settings change commit together.
+func (c *Client) ReplaceInformationQuerySettings(ctx context.Context, params *ReplaceInformationQuerySettingsParams, body ReplaceInformationQuerySettingsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReplaceInformationQuerySettingsRequest(c.Server, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
 }
 
 // QueryInformationAuditWithBody performs a POST /api/v1/information-query/audit/query (the `QueryInformationAudit` operationId) request,
@@ -1338,6 +1508,118 @@ func (c *Client) QueryInformation(ctx context.Context, body QueryInformationJSON
 		return nil, err
 	}
 	return c.Client.Do(req)
+}
+
+// SearchAdminUsersWithBody performs a POST /api/v1/information-query/users/search (the `SearchAdminUsers` operationId) request,
+// with any type of body and a specified content type.
+//
+// Search current user identities by QQ number, student number, phone, email, nickname or short ID. Only the authenticated Admin channel is accepted. The server uses the caller's current authorized scopes. The request body is not logged. Results are returned only after audit commits.
+func (c *Client) SearchAdminUsersWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSearchAdminUsersRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SearchAdminUsers performs a POST /api/v1/information-query/users/search (the `SearchAdminUsers` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Search current user identities by QQ number, student number, phone, email, nickname or short ID. Only the authenticated Admin channel is accepted. The server uses the caller's current authorized scopes. The request body is not logged. Results are returned only after audit commits.
+func (c *Client) SearchAdminUsers(ctx context.Context, body SearchAdminUsersJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSearchAdminUsersRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// NewGetInformationQuerySettingsRequest constructs an http.Request for the GetInformationQuerySettings method
+func NewGetInformationQuerySettingsRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/information-query/admin/settings")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewReplaceInformationQuerySettingsRequest calls the generic ReplaceInformationQuerySettings builder with application/json body
+func NewReplaceInformationQuerySettingsRequest(server string, params *ReplaceInformationQuerySettingsParams, body ReplaceInformationQuerySettingsJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewReplaceInformationQuerySettingsRequestWithBody(server, params, "application/json", bodyReader)
+}
+
+// NewReplaceInformationQuerySettingsRequestWithBody constructs an http.Request for the ReplaceInformationQuerySettings method, with any body, and a specified content type
+func NewReplaceInformationQuerySettingsRequestWithBody(server string, params *ReplaceInformationQuerySettingsParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/information-query/admin/settings")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Idempotency-Key", headerParam0)
+
+	}
+
+	return req, nil
 }
 
 // NewQueryInformationAuditRequest calls the generic QueryInformationAudit builder with application/json body
@@ -1500,6 +1782,46 @@ func NewQueryInformationRequestWithBody(server string, contentType string, body 
 	return req, nil
 }
 
+// NewSearchAdminUsersRequest calls the generic SearchAdminUsers builder with application/json body
+func NewSearchAdminUsersRequest(server string, body SearchAdminUsersJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSearchAdminUsersRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewSearchAdminUsersRequestWithBody constructs an http.Request for the SearchAdminUsers method, with any body, and a specified content type
+func NewSearchAdminUsersRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/information-query/users/search")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 func (c *Client) applyEditors(ctx context.Context, req *http.Request, additionalEditors []RequestEditorFn) error {
 	for _, r := range c.RequestEditors {
 		if err := r(ctx, req); err != nil {
@@ -1543,6 +1865,27 @@ func WithBaseURL(baseURL string) ClientOption {
 
 // ClientWithResponsesInterface is the interface specification for the client with responses above.
 type ClientWithResponsesInterface interface {
+
+	// GetInformationQuerySettingsWithResponse performs a GET /api/v1/information-query/admin/settings (the `GetInformationQuerySettings` operationId) request.
+	//
+	// Read live settings. Before the first committed update, values come from host startup defaults.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetInformationQuerySettingsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetInformationQuerySettingsResponse, error)
+
+	// ReplaceInformationQuerySettingsWithBodyWithResponse performs a PUT /api/v1/information-query/admin/settings (the `ReplaceInformationQuerySettings` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Replace live settings using the current revision and an idempotency key. The audit record and the settings change commit together.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ReplaceInformationQuerySettingsWithBodyWithResponse(ctx context.Context, params *ReplaceInformationQuerySettingsParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceInformationQuerySettingsResponse, error)
+
+	// ReplaceInformationQuerySettingsWithResponse performs a PUT /api/v1/information-query/admin/settings (the `ReplaceInformationQuerySettings` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Replace live settings using the current revision and an idempotency key. The audit record and the settings change commit together.
+	ReplaceInformationQuerySettingsWithResponse(ctx context.Context, params *ReplaceInformationQuerySettingsParams, body ReplaceInformationQuerySettingsJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceInformationQuerySettingsResponse, error)
 
 	// QueryInformationAuditWithBodyWithResponse performs a POST /api/v1/information-query/audit/query (the `QueryInformationAudit` operationId) request,
 	// with any type of body and a specified content type.
@@ -1599,6 +1942,193 @@ type ClientWithResponsesInterface interface {
 	//
 	// Authenticated principal and delivery channel are supplied by trusted host middleware. Query values must not be logged. Sensitive data is released only after audit commits.
 	QueryInformationWithResponse(ctx context.Context, body QueryInformationJSONRequestBody, reqEditors ...RequestEditorFn) (*QueryInformationResponse, error)
+
+	// SearchAdminUsersWithBodyWithResponse performs a POST /api/v1/information-query/users/search (the `SearchAdminUsers` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Search current user identities by QQ number, student number, phone, email, nickname or short ID. Only the authenticated Admin channel is accepted. The server uses the caller's current authorized scopes. The request body is not logged. Results are returned only after audit commits.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	SearchAdminUsersWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SearchAdminUsersResponse, error)
+
+	// SearchAdminUsersWithResponse performs a POST /api/v1/information-query/users/search (the `SearchAdminUsers` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Search current user identities by QQ number, student number, phone, email, nickname or short ID. Only the authenticated Admin channel is accepted. The server uses the caller's current authorized scopes. The request body is not logged. Results are returned only after audit commits.
+	SearchAdminUsersWithResponse(ctx context.Context, body SearchAdminUsersJSONRequestBody, reqEditors ...RequestEditorFn) (*SearchAdminUsersResponse, error)
+}
+
+// GetInformationQuerySettingsResponse405Headers the declared response headers of an HTTP 405 response for GetInformationQuerySettings
+type GetInformationQuerySettingsResponse405Headers struct {
+	Allow *string
+}
+
+type GetInformationQuerySettingsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *InformationQuerySettings
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Error
+	// JSON405 the response for an HTTP 405 `application/json` response
+	JSON405 *Error
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Error
+	// Headers405 the parsed response headers for an HTTP 405 response
+	Headers405 *GetInformationQuerySettingsResponse405Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetInformationQuerySettingsResponse) GetJSON200() *InformationQuerySettings {
+	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetInformationQuerySettingsResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetInformationQuerySettingsResponse) GetJSON403() *Error {
+	return r.JSON403
+}
+
+// GetJSON405 returns the response for an HTTP 405 `application/json` response
+func (r GetInformationQuerySettingsResponse) GetJSON405() *Error {
+	return r.JSON405
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r GetInformationQuerySettingsResponse) GetJSON503() *Error {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetInformationQuerySettingsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetInformationQuerySettingsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetInformationQuerySettingsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetInformationQuerySettingsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// ReplaceInformationQuerySettingsResponse405Headers the declared response headers of an HTTP 405 response for ReplaceInformationQuerySettings
+type ReplaceInformationQuerySettingsResponse405Headers struct {
+	Allow *string
+}
+
+type ReplaceInformationQuerySettingsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *InformationQuerySettings
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Error
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Error
+	// JSON405 the response for an HTTP 405 `application/json` response
+	JSON405 *Error
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Error
+	// JSON415 the response for an HTTP 415 `application/json` response
+	JSON415 *Error
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Error
+	// Headers405 the parsed response headers for an HTTP 405 response
+	Headers405 *ReplaceInformationQuerySettingsResponse405Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ReplaceInformationQuerySettingsResponse) GetJSON200() *InformationQuerySettings {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ReplaceInformationQuerySettingsResponse) GetJSON400() *Error {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ReplaceInformationQuerySettingsResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ReplaceInformationQuerySettingsResponse) GetJSON403() *Error {
+	return r.JSON403
+}
+
+// GetJSON405 returns the response for an HTTP 405 `application/json` response
+func (r ReplaceInformationQuerySettingsResponse) GetJSON405() *Error {
+	return r.JSON405
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r ReplaceInformationQuerySettingsResponse) GetJSON409() *Error {
+	return r.JSON409
+}
+
+// GetJSON415 returns the response for an HTTP 415 `application/json` response
+func (r ReplaceInformationQuerySettingsResponse) GetJSON415() *Error {
+	return r.JSON415
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ReplaceInformationQuerySettingsResponse) GetJSON503() *Error {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ReplaceInformationQuerySettingsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ReplaceInformationQuerySettingsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ReplaceInformationQuerySettingsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ReplaceInformationQuerySettingsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
 }
 
 // QueryInformationAuditResponse405Headers the declared response headers of an HTTP 405 response for QueryInformationAudit
@@ -1940,6 +2470,142 @@ func (r QueryInformationResponse) ContentType() string {
 	return ""
 }
 
+// SearchAdminUsersResponse405Headers the declared response headers of an HTTP 405 response for SearchAdminUsers
+type SearchAdminUsersResponse405Headers struct {
+	Allow *string
+}
+
+type SearchAdminUsersResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *UserSearchResult
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Error
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Error
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSON405 the response for an HTTP 405 `application/json` response
+	JSON405 *Error
+	// JSON415 the response for an HTTP 415 `application/json` response
+	JSON415 *Error
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Error
+	// Headers405 the parsed response headers for an HTTP 405 response
+	Headers405 *SearchAdminUsersResponse405Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r SearchAdminUsersResponse) GetJSON200() *UserSearchResult {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r SearchAdminUsersResponse) GetJSON400() *Error {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r SearchAdminUsersResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r SearchAdminUsersResponse) GetJSON403() *Error {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r SearchAdminUsersResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSON405 returns the response for an HTTP 405 `application/json` response
+func (r SearchAdminUsersResponse) GetJSON405() *Error {
+	return r.JSON405
+}
+
+// GetJSON415 returns the response for an HTTP 415 `application/json` response
+func (r SearchAdminUsersResponse) GetJSON415() *Error {
+	return r.JSON415
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r SearchAdminUsersResponse) GetJSON503() *Error {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r SearchAdminUsersResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r SearchAdminUsersResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SearchAdminUsersResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r SearchAdminUsersResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// GetInformationQuerySettingsWithResponse performs a GET /api/v1/information-query/admin/settings (the `GetInformationQuerySettings` operationId) request.
+//
+// Read live settings. Before the first committed update, values come from host startup defaults.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetInformationQuerySettingsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetInformationQuerySettingsResponse, error) {
+	rsp, err := c.GetInformationQuerySettings(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetInformationQuerySettingsResponse(rsp)
+}
+
+// ReplaceInformationQuerySettingsWithBodyWithResponse performs a PUT /api/v1/information-query/admin/settings (the `ReplaceInformationQuerySettings` operationId) request,
+// with any type of body and a specified content type.
+//
+// Replace live settings using the current revision and an idempotency key. The audit record and the settings change commit together.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ReplaceInformationQuerySettingsWithBodyWithResponse(ctx context.Context, params *ReplaceInformationQuerySettingsParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceInformationQuerySettingsResponse, error) {
+	rsp, err := c.ReplaceInformationQuerySettingsWithBody(ctx, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReplaceInformationQuerySettingsResponse(rsp)
+}
+
+// ReplaceInformationQuerySettingsWithResponse performs a PUT /api/v1/information-query/admin/settings (the `ReplaceInformationQuerySettings` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Replace live settings using the current revision and an idempotency key. The audit record and the settings change commit together.
+func (c *ClientWithResponses) ReplaceInformationQuerySettingsWithResponse(ctx context.Context, params *ReplaceInformationQuerySettingsParams, body ReplaceInformationQuerySettingsJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceInformationQuerySettingsResponse, error) {
+	rsp, err := c.ReplaceInformationQuerySettings(ctx, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReplaceInformationQuerySettingsResponse(rsp)
+}
+
 // QueryInformationAuditWithBodyWithResponse performs a POST /api/v1/information-query/audit/query (the `QueryInformationAudit` operationId) request,
 // with any type of body and a specified content type.
 //
@@ -2042,6 +2708,187 @@ func (c *ClientWithResponses) QueryInformationWithResponse(ctx context.Context, 
 		return nil, err
 	}
 	return ParseQueryInformationResponse(rsp)
+}
+
+// SearchAdminUsersWithBodyWithResponse performs a POST /api/v1/information-query/users/search (the `SearchAdminUsers` operationId) request,
+// with any type of body and a specified content type.
+//
+// Search current user identities by QQ number, student number, phone, email, nickname or short ID. Only the authenticated Admin channel is accepted. The server uses the caller's current authorized scopes. The request body is not logged. Results are returned only after audit commits.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) SearchAdminUsersWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SearchAdminUsersResponse, error) {
+	rsp, err := c.SearchAdminUsersWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSearchAdminUsersResponse(rsp)
+}
+
+// SearchAdminUsersWithResponse performs a POST /api/v1/information-query/users/search (the `SearchAdminUsers` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Search current user identities by QQ number, student number, phone, email, nickname or short ID. Only the authenticated Admin channel is accepted. The server uses the caller's current authorized scopes. The request body is not logged. Results are returned only after audit commits.
+func (c *ClientWithResponses) SearchAdminUsersWithResponse(ctx context.Context, body SearchAdminUsersJSONRequestBody, reqEditors ...RequestEditorFn) (*SearchAdminUsersResponse, error) {
+	rsp, err := c.SearchAdminUsers(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSearchAdminUsersResponse(rsp)
+}
+
+// ParseGetInformationQuerySettingsResponse parses an HTTP response from a GetInformationQuerySettingsWithResponse call
+func ParseGetInformationQuerySettingsResponse(rsp *http.Response) (*GetInformationQuerySettingsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetInformationQuerySettingsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest InformationQuerySettings
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 405:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON405 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 405:
+		var headers GetInformationQuerySettingsResponse405Headers
+		if values := rsp.Header.Values("Allow"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Allow", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.Allow = &value
+		}
+		response.Headers405 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseReplaceInformationQuerySettingsResponse parses an HTTP response from a ReplaceInformationQuerySettingsWithResponse call
+func ParseReplaceInformationQuerySettingsResponse(rsp *http.Response) (*ReplaceInformationQuerySettingsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ReplaceInformationQuerySettingsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest InformationQuerySettings
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 405:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON405 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON415 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 405:
+		var headers ReplaceInformationQuerySettingsResponse405Headers
+		if values := rsp.Header.Values("Allow"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Allow", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.Allow = &value
+		}
+		response.Headers405 = &headers
+	}
+
+	return response, nil
 }
 
 // ParseQueryInformationAuditResponse parses an HTTP response from a QueryInformationAuditWithResponse call
@@ -2328,6 +3175,94 @@ func ParseQueryInformationResponse(rsp *http.Response) (*QueryInformationRespons
 	switch {
 	case rsp.StatusCode == 405:
 		var headers QueryInformationResponse405Headers
+		if values := rsp.Header.Values("Allow"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Allow", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.Allow = &value
+		}
+		response.Headers405 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseSearchAdminUsersResponse parses an HTTP response from a SearchAdminUsersWithResponse call
+func ParseSearchAdminUsersResponse(rsp *http.Response) (*SearchAdminUsersResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SearchAdminUsersResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest UserSearchResult
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 405:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON405 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON415 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 405:
+		var headers SearchAdminUsersResponse405Headers
 		if values := rsp.Header.Values("Allow"); len(values) > 0 {
 			var value string
 			if err := runtime.BindStyledParameterWithOptions("simple", "Allow", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {

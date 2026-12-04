@@ -11,6 +11,7 @@ import (
 var (
 	ErrInvalid         = admin.ErrInvalid
 	ErrForbidden       = admin.ErrForbidden
+	ErrConflict        = admin.ErrConflict
 	ErrUnauthenticated = admin.ErrUnauthenticated
 	ErrUnavailable     = admin.ErrUnavailable
 )
@@ -46,15 +47,14 @@ func (e *ErrorDetail) Unwrap() error {
 }
 
 type Query struct {
-	Kind            string      `json:"kind"`
-	Value           string      `json:"value"`
-	Scope           admin.Scope `json:"scope"`
-	Domains         []string    `json:"domains"`
-	Fields          []string    `json:"fields"`
-	Purpose         string      `json:"purpose"`
-	TicketReference string      `json:"ticket_reference,omitempty"`
-	Limit           int         `json:"limit"`
-	After           string      `json:"after"`
+	Kind    string      `json:"kind"`
+	Value   string      `json:"value"`
+	Scope   admin.Scope `json:"scope"`
+	Domains []string    `json:"domains"`
+	Fields  []string    `json:"fields"`
+	Purpose string      `json:"-"`
+	Limit   int         `json:"limit"`
+	After   string      `json:"after"`
 }
 
 // String prevents accidental query-value disclosure through common log formatting.
@@ -99,6 +99,7 @@ type Provider interface {
 }
 type Audit struct {
 	ID              string                   `json:"id"`
+	Revision        string                   `json:"revision,omitempty"`
 	Actor           string                   `json:"actor"`
 	RequestID       string                   `json:"request_id"`
 	Purpose         string                   `json:"purpose,omitempty"`
@@ -120,18 +121,16 @@ type Audit struct {
 	TargetScopes    map[string][]admin.Scope `json:"-"`
 }
 type AuditFilter struct {
-	Scope           admin.Scope `json:"scope"`
-	Purpose         string      `json:"purpose"`
-	TicketReference string      `json:"ticket_reference,omitempty"`
-	After           string      `json:"after,omitempty"`
-	Limit           int         `json:"limit"`
-	Actor           string      `json:"actor,omitempty"`
-	Target          string      `json:"target,omitempty"`
-	Action          string      `json:"action,omitempty"`
-	Result          string      `json:"result,omitempty"`
-	Channel         string      `json:"channel,omitempty"`
-	CreatedFrom     *time.Time  `json:"created_from,omitempty"`
-	CreatedUntil    *time.Time  `json:"created_until,omitempty"`
+	Scope        admin.Scope `json:"scope"`
+	After        string      `json:"after,omitempty"`
+	Limit        int         `json:"limit"`
+	Actor        string      `json:"actor,omitempty"`
+	Target       string      `json:"target,omitempty"`
+	Action       string      `json:"action,omitempty"`
+	Result       string      `json:"result,omitempty"`
+	Channel      string      `json:"channel,omitempty"`
+	CreatedFrom  *time.Time  `json:"created_from,omitempty"`
+	CreatedUntil *time.Time  `json:"created_until,omitempty"`
 }
 type AuditPage struct {
 	Items      []Audit `json:"items"`

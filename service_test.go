@@ -262,7 +262,7 @@ func TestBotGroupUsesCurrentAudience(t *testing.T) {
 
 func TestAuditIndependentAndUnavailableProvider(t *testing.T) {
 	s, r, a, _, q := fixture()
-	f := iq.AuditFilter{Scope: scope, Purpose: "investigation", Limit: 10}
+	f := iq.AuditFilter{Scope: scope, Limit: 10}
 	if _, e := s.Audit(context.Background(), actor, "r", f); !errors.Is(e, iq.ErrForbidden) {
 		t.Fatal(e)
 	}
@@ -272,10 +272,10 @@ func TestAuditIndependentAndUnavailableProvider(t *testing.T) {
 	}
 	from := time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC)
 	until := from.Add(-time.Second)
-	if _, e := s.Audit(context.Background(), actor, "r", iq.AuditFilter{Scope: scope, Purpose: "investigation", Limit: 10, CreatedFrom: &from, CreatedUntil: &until}); !errors.Is(e, iq.ErrInvalid) {
+	if _, e := s.Audit(context.Background(), actor, "r", iq.AuditFilter{Scope: scope, Limit: 10, CreatedFrom: &from, CreatedUntil: &until}); !errors.Is(e, iq.ErrInvalid) {
 		t.Fatal("inverted time range accepted", e)
 	}
-	if _, e := s.Audit(context.Background(), actor, "r", iq.AuditFilter{Scope: scope, Purpose: "investigation", Limit: 10, Target: "bad\nvalue"}); !errors.Is(e, iq.ErrInvalid) {
+	if _, e := s.Audit(context.Background(), actor, "r", iq.AuditFilter{Scope: scope, Limit: 10, Target: "bad\nvalue"}); !errors.Is(e, iq.ErrInvalid) {
 		t.Fatal("control character in filter accepted", e)
 	}
 	s.Providers = nil
@@ -330,34 +330,27 @@ func recordCount(out iq.Result) int {
 	return n
 }
 
-func TestStructuredPurposeAndExternalTicket(t *testing.T) {
+func TestAutomaticAuditForQueryAndAuditRead(t *testing.T) {
 	s, r, auth, _, q := fixture()
 	auth.caps["information-query.audit.read"] = true
-	q.TicketReference = "OPS-1234"
+	s.Scopes = func(_ context.Context, _ account.Principal, cap string) ([]admin.Scope, error) {
+		if !auth.caps[cap] {
+			return nil, iq.ErrForbidden
+		}
+		return []admin.Scope{scope}, nil
+	}
+	q.Scope = admin.Scope{}
 	if _, err := run(s, q); err != nil {
-		t.Fatal("valid query purpose", err)
+		t.Fatal("default school query", err)
 	}
-	filter := iq.AuditFilter{Scope: scope, Purpose: "compliance", TicketReference: "AUD-5678", Limit: 10}
-	if _, err := s.Audit(context.Background(), actor, "audit", filter); err != nil {
-		t.Fatal("valid audit purpose", err)
+	if _, err := s.Audit(context.Background(), actor, "audit", iq.AuditFilter{Limit: 10}); err != nil {
+		t.Fatal("default school audit", err)
 	}
-	if len(r.records) != 2 || r.records[0].Purpose != "investigation" || r.records[0].TicketReference != "OPS-1234" ||
-		r.records[1].Purpose != "compliance" || r.records[1].TicketReference != "AUD-5678" {
-		t.Fatal("audit did not retain structured reasons")
-	}
-	for _, code := range []string{"ops-123", "123456", "OPS-0", "OPS-00001", "OPS-123 explanation", "OPS-123\n", "工单-12"} {
-		q.TicketReference = code
-		if _, err := run(s, q); !errors.Is(err, iq.ErrInvalid) {
-			t.Errorf("accepted invalid work-item identifier %q: %v", code, err)
-		}
-		last := r.records[len(r.records)-1]
-		if last.TicketReference != "" || last.Purpose != "" || last.Reason != "invalid_parameter" {
-			t.Error("invalid work-item identifier was not scrubbed from the rejection")
-		}
-	}
-	q.Kind, q.Value, q.TicketReference = "student_id", "OPS-1234", "OPS-1234"
-	if _, err := run(s, q); !errors.Is(err, iq.ErrInvalid) {
-		t.Fatal("accepted the raw lead as external ticket reference", err)
+	if len(r.records) != 2 || r.records[0].Scope.School != scope.School ||
+		r.records[0].Purpose != "support" || r.records[0].TicketReference != "" ||
+		!slices.Equal(r.records[0].Targets, []string{q.Value}) || r.records[1].Scope != scope ||
+		r.records[1].Action != "audit.query" || r.records[1].Purpose != "compliance" || r.records[1].TicketReference != "" {
+		t.Fatal("audit did not retain the system-generated context and target")
 	}
 }
 
