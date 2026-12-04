@@ -102,6 +102,7 @@ scenario_tests:
   IQ-13:
     - user_search_test.go#TestUserSearchUsesCurrentSchoolScopeAndCommitsAudit
     - user_search_test.go#TestUserSelectorUsesRolePermissionWithoutDetailedDisclosure
+    - user_search_test.go#TestFeedbackAssigneeLookupRequiresGlobalManage
     - httpapi/handler_test.go#TestAdminUserSearchSDKAndRequestBoundaries
   IQ-14:
     - settings_test.go#TestLiveSettingsRequireSiteAuthorizationAndConfiguredBot

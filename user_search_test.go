@@ -114,3 +114,45 @@ func TestUserSelectorUsesRolePermissionWithoutDetailedDisclosure(t *testing.T) {
 		t.Fatalf("revoked rights were reused: %v", err)
 	}
 }
+
+func TestFeedbackAssigneeLookupRequiresGlobalManage(t *testing.T) {
+	target := (account.Principal{Issuer: "test", Subject: "candidate"}).Key()
+	directory := &userDirectory{rows: []iq.UserMatch{{Account: target, Nickname: "Operator", ShortID: "operator", Email: "operator@example.test"}}}
+	grant := admin.Scope{School: "*", Group: "*", Module: "moderation"}
+	audit := &repo{}
+	authority := &auth{caps: make(map[string]bool), scope: grant}
+	service := iq.Service{Auth: authority, Repo: audit, Users: directory, Scopes: func(_ context.Context, _ account.Principal, cap string) ([]admin.Scope, error) {
+		if authority.caps[cap] {
+			return []admin.Scope{grant}, nil
+		}
+		return nil, iq.ErrForbidden
+	}}
+	request := iq.UserSearchRequest{Query: "Operator", Mode: "selector"}
+	delivery := iq.Delivery{Channel: "admin"}
+	for _, scenario := range []struct {
+		capability, school string
+	}{
+		{"moderation.feedback.read", "*"},
+		{"moderation.feedback.manage", "school-a"},
+	} {
+		grant.School = scenario.school
+		authority.scope = grant
+		authority.caps = map[string]bool{scenario.capability: true}
+		if _, err := service.SearchUsers(t.Context(), actor, "unauthorized-feedback", delivery, request); !errors.Is(err, iq.ErrForbidden) || directory.searches != 0 {
+			t.Fatalf("feedback selector accepted %s at %s: %v", scenario.capability, scenario.school, err)
+		}
+	}
+	grant.School = "*"
+	authority.scope = grant
+	out, err := service.SearchUsers(t.Context(), actor, "feedback-assignee", delivery, request)
+	if err != nil || len(out.Items) != 1 || out.Items[0].Account != target || out.Items[0].Email != "" {
+		t.Fatalf("feedback selector did not return a minimal candidate: %+v %v", out, err)
+	}
+	request.Mode = ""
+	if _, err := service.SearchUsers(t.Context(), actor, "feedback-details", delivery, request); !errors.Is(err, iq.ErrForbidden) || directory.searches != 1 {
+		t.Fatalf("feedback management granted full lookup: %v", err)
+	}
+	if !slices.Contains(audit.records[2].Basis, "moderation.feedback.manage") {
+		t.Fatal("audit did not capture the current feedback permission")
+	}
+}

@@ -74,6 +74,7 @@ var selectorPermissions = []searchPermission{
 	{"guard.cases.decide", "guard", true},
 	{"billing.manage", "billing", true},
 	{"moderation.manage", "moderation", false},
+	{"moderation.feedback.manage", "moderation", true},
 	{"qq-binding.manage", "qq-binding", true},
 	{"resources.grants.manage", "resources", false},
 	{"storage.admissions.manage", "storage", false},
