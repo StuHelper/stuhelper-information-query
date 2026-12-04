@@ -3,9 +3,11 @@ package httpapi_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	iq "github.com/StuHelper/stuhelper-information-query"
 	"github.com/StuHelper/stuhelper-information-query/httpapi"
 	"github.com/StuHelper/stuhelper-platform/account"
+	"github.com/StuHelper/stuhelper-platform/admin"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -70,8 +72,107 @@ func TestRequestBoundariesAndRejectionAudit(t *testing.T) {
 				if len(repo.entries) != 0 {
 					t.Fatal(repo.entries)
 				}
-			} else if len(repo.entries) != 1 || repo.entries[0].Action != tc.action || (tc.status == 403 && repo.entries[0].Purpose != "channel forbidden") || repo.entries[0].Actor == "" || len(repo.entries[0].Targets) != 0 {
+			} else if len(repo.entries) != 1 || repo.entries[0].Action != tc.action || (tc.status == 403 && repo.entries[0].Reason != "channel_forbidden") || repo.entries[0].Actor == "" || len(repo.entries[0].Targets) != 0 {
 				t.Fatal(repo.entries)
+			}
+		})
+	}
+}
+
+type inputResolver struct{ err error }
+
+func (p inputResolver) Resolve(context.Context, account.Principal, iq.Lead) ([]iq.Candidate, string, error) {
+	return nil, "", p.err
+}
+
+func TestPreviewAcceptsFullUnicodeBatchWithinBodyLimit(t *testing.T) {
+	const path = "/api/v1/information-query/preview"
+	svc := &iq.Service{Auth: allowAll{}, Repo: &auditRepo{}, Resolvers: map[string]iq.Resolver{"name": inputResolver{}}}
+	h := httpapi.Handler{Service: svc, Identity: func(*http.Request) (account.Principal, iq.Delivery, string) {
+		return account.Principal{Issuer: "test", Subject: "operator"}, iq.Delivery{Channel: "admin"}, "req-batch-limit"
+	}}
+	var values [20]string
+	for i := range values {
+		// A valid supplementary code point can occupy 12 JSON bytes when escaped.
+		values[i] = fmt.Sprintf("\"%02d%s\"", i, strings.Repeat("\\ud840\\udc00", 254))
+	}
+	body := "{\"kind\":\"name\",\"values\":[" + strings.Join(values[:], ",") + "],\"scope\":{\"school\":\"*\",\"group\":\"*\",\"module\":\"*\"},\"domains\":[\"profiles\"]}"
+	for _, tc := range []struct {
+		padding int
+		status  int
+	}{{0, http.StatusOK}, {100 << 10, http.StatusBadRequest}} {
+		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body+strings.Repeat(" ", tc.padding)))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != tc.status {
+			t.Fatalf("padding=%d: status %d, want %d", tc.padding, w.Code, tc.status)
+		}
+		if tc.status == http.StatusOK {
+			var out iq.BatchPreviewResult
+			if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || len(out.Entries) != len(values) || out.Entries[19].Value != "19"+strings.Repeat("𠀀", 254) {
+				t.Fatal("preview did not round-trip the input at the Unicode limit", err)
+			}
+		}
+	}
+}
+
+func TestResolverInputRejectionIsAuditedAndReturnsBadRequest(t *testing.T) {
+	const base = "/api/v1/information-query/"
+	repo := &observedRepo{}
+	svc := &iq.Service{Auth: allowAll{}, Repo: repo, Resolvers: map[string]iq.Resolver{"qq": inputResolver{err: iq.ErrInvalid}}}
+	h := httpapi.Handler{Service: svc, Identity: func(*http.Request) (account.Principal, iq.Delivery, string) {
+		return account.Principal{Issuer: "test", Subject: "operator"}, iq.Delivery{Channel: "admin"}, "req-input"
+	}}
+	for _, tc := range []struct {
+		path string
+		body string
+	}{
+		{"query", "{\"kind\":\"qq\",\"value\":\"synthetic-input\",\"scope\":{\"school\":\"*\",\"group\":\"*\",\"module\":\"*\"},\"domains\":[\"profiles\"],\"purpose\":\"investigation\",\"limit\":20}"},
+		{"preview", "{\"kind\":\"qq\",\"values\":[\"synthetic-input\"],\"scope\":{\"school\":\"*\",\"group\":\"*\",\"module\":\"*\"},\"domains\":[\"profiles\"]}"},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodPost, base+tc.path, strings.NewReader(tc.body))
+			r.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "\"reason\":\"invalid_lead\"") || strings.Contains(w.Body.String(), "synthetic-input") {
+				t.Fatalf("input classified incorrectly: status %d, body %s", w.Code, w.Body)
+			}
+			audit, err := json.Marshal(repo.entries[len(repo.entries)-1])
+			if err != nil || !strings.Contains(string(audit), "\"reason\":\"invalid_lead\"") || strings.Contains(string(audit), "synthetic-input") {
+				t.Fatalf("input rejection not recorded cleanly: %s, %v", audit, err)
+			}
+		})
+	}
+}
+
+func TestQueryAndAuditRejectFreeFormPurposeWithoutStoringIt(t *testing.T) {
+	repo := &observedRepo{}
+	svc := &iq.Service{Auth: allowAll{}, Repo: repo}
+	h := httpapi.Handler{Service: svc, Identity: func(*http.Request) (account.Principal, iq.Delivery, string) {
+		return account.Principal{Issuer: "test", Subject: "operator"}, iq.Delivery{Channel: "admin"}, "req-purpose"
+	}}
+	accountKey := (account.Principal{Issuer: "test", Subject: "candidate"}).Key()
+	for _, tc := range []struct {
+		path string
+		body any
+	}{
+		{"query", iq.Query{Kind: "account", Value: accountKey, Scope: admin.Global, Domains: []string{"profiles"}, Purpose: "synthetic-input", Limit: 10}},
+		{"audit/query", iq.AuditFilter{Scope: admin.Global, Purpose: "synthetic-input", Limit: 10}},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			raw, err := json.Marshal(tc.body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := httptest.NewRequest(http.MethodPost, "/api/v1/information-query/"+tc.path, strings.NewReader(string(raw)))
+			r.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			audit, err := json.Marshal(repo.entries[len(repo.entries)-1])
+			if w.Code != http.StatusBadRequest || err != nil || strings.Contains(string(audit), "synthetic-input") {
+				t.Fatalf("free-form audit purpose was not rejected cleanly: status %d, audit %s, %v", w.Code, audit, err)
 			}
 		})
 	}

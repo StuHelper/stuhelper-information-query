@@ -81,7 +81,7 @@ func TestIsolatedAuditPersistenceAndRuntimePrivileges(t *testing.T) {
 			t.Errorf("cleanup database fixture: %v", err)
 		}
 	})
-	a := iq.Audit{Actor: "operator", RequestID: "request", Purpose: "audit-test", Scope: testScope, Channel: "bot_group", TargetGroup: "g", Action: "query", Result: "success", Count: 1, Targets: []string{"subject"}, Fields: []string{"identity"}, Basis: []string{"information-query.identity.read"}, CreatedAt: time.Now().UTC()}
+	a := iq.Audit{Actor: "operator", RequestID: "request", Purpose: "investigation", Scope: testScope, Channel: "bot_group", TargetGroup: "g", Action: "query", Result: "success", Count: 1, Targets: []string{"subject"}, Fields: []string{"identity"}, Basis: []string{"information-query.identity.read"}, CreatedAt: time.Now().UTC()}
 	var wg sync.WaitGroup
 	for i := 0; i < 20; i++ {
 		wg.Go(func() {
@@ -162,20 +162,26 @@ func TestSensitiveResponseRequiresCommittedAudit(t *testing.T) {
 		}
 	})
 	s := iq.Service{Auth: allow{}, Repo: r, Providers: map[string]iq.Provider{"profiles": records{scope: testScope}}}
-	q := iq.Query{Kind: "account", Value: (account.Principal{Issuer: "test", Subject: "user"}).Key(), Scope: testScope, Domains: []string{"profiles"}, Fields: []string{"identity"}, Purpose: "test disclosure", Limit: 10}
+	q := iq.Query{Kind: "account", Value: (account.Principal{Issuer: "test", Subject: "user"}).Key(), Scope: testScope, Domains: []string{"profiles"}, Fields: []string{"identity"}, Purpose: "investigation", Limit: 10}
 	out, e := s.Query(ctx, account.Principal{Issuer: "test", Subject: "operator"}, reqID, iq.Delivery{Channel: "bot_group", Group: "g"}, q)
 	if !errors.Is(e, iq.ErrForbidden) || recordCount(out) != 0 {
 		t.Fatal("bot default", e)
 	}
 	s.BotEnabled = true
 	out, e = s.Query(ctx, account.Principal{Issuer: "test", Subject: "operator"}, reqID, iq.Delivery{Channel: "bot_group", Group: "g"}, q)
+	if !errors.Is(e, iq.ErrForbidden) || recordCount(out) != 0 {
+		t.Fatal("enabled group received a sensitive result", e)
+	}
+	q.TicketReference = "OPS-1234"
+	out, e = s.Query(ctx, account.Principal{Issuer: "test", Subject: "operator"}, reqID, iq.Delivery{Channel: "admin"}, q)
 	if e != nil || recordCount(out) != 1 || out.Groups[0].Items[0].Fields[0].Value != "123456789" {
 		t.Fatal(e)
 	}
 	var count int
 	var raw string
 	e = pool.QueryRow(ctx, `SELECT count(*),string_agg(body::text,'') FROM information_query.audit WHERE body->>'request_id'=$1`, reqID).Scan(&count, &raw)
-	if e != nil || count != 2 || strings.Contains(raw, "123456789") || !strings.Contains(raw, (account.Principal{Issuer: "test", Subject: "user"}).Key()) {
+	if e != nil || count != 3 || strings.Contains(raw, "123456789") || !strings.Contains(raw, (account.Principal{Issuer: "test", Subject: "user"}).Key()) ||
+		!strings.Contains(raw, "group_sensitive_forbidden") || !strings.Contains(raw, "bot_disabled") || !strings.Contains(raw, "OPS-1234") {
 		t.Fatal("audit commit/content", count, e)
 	}
 	// A real database rejection must suppress the already-fetched sensitive result.
@@ -296,7 +302,7 @@ func TestNilPoolReturnsUnavailable(t *testing.T) {
 	}
 	svc := iq.Service{Auth: allow{}, Repo: postgres.Repository{}}
 	actor := account.Principal{Issuer: "test", Subject: "operator"}
-	if _, e := svc.Audit(ctx, actor, "nil-audit", iq.AuditFilter{Scope: admin.Global, Purpose: "check", Limit: 1}); !errors.Is(e, iq.ErrUnavailable) {
+	if _, e := svc.Audit(ctx, actor, "nil-audit", iq.AuditFilter{Scope: admin.Global, Purpose: "investigation", Limit: 1}); !errors.Is(e, iq.ErrUnavailable) {
 		t.Fatalf("Service.Audit nil pool: got %v, want ErrUnavailable", e)
 	}
 }
@@ -322,7 +328,7 @@ func TestAuditDescendingPaginationTerminatesUnderSelfAudit(t *testing.T) {
 		if e = r.Append(ctx, iq.Audit{
 			Actor:     "operator",
 			RequestID: reqID,
-			Purpose:   reqID,
+			Purpose:   "investigation",
 			Scope:     sc,
 			Channel:   "admin",
 			Action:    "query",
@@ -337,7 +343,7 @@ func TestAuditDescendingPaginationTerminatesUnderSelfAudit(t *testing.T) {
 	}
 	svc := iq.Service{Auth: allow{}, Repo: r}
 	actor := account.Principal{Issuer: "test", Subject: "auditor"}
-	var purposes []string
+	var requestIDs []string
 	after := ""
 	for pages := 0; ; pages++ {
 		if pages >= 5 {
@@ -345,7 +351,7 @@ func TestAuditDescendingPaginationTerminatesUnderSelfAudit(t *testing.T) {
 		}
 		page, err := svc.Audit(ctx, actor, "audit-page", iq.AuditFilter{
 			Scope:   sc,
-			Purpose: "audit review",
+			Purpose: "investigation",
 			After:   after,
 			Limit:   1,
 		})
@@ -353,7 +359,7 @@ func TestAuditDescendingPaginationTerminatesUnderSelfAudit(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, item := range page.Items {
-			purposes = append(purposes, item.Purpose)
+			requestIDs = append(requestIDs, item.RequestID)
 		}
 		if page.NextCursor == "" {
 			break
@@ -364,8 +370,8 @@ func TestAuditDescendingPaginationTerminatesUnderSelfAudit(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM information_query.audit WHERE school=$1 AND body->>'action'='audit.query'`, sc.School).Scan(&ownAudits); err != nil || ownAudits != 2 {
 		t.Fatal("self audit count", ownAudits, err)
 	}
-	if len(purposes) != 2 || purposes[0] != "second-entry" || purposes[1] != "first-entry" {
-		t.Fatalf("expected newest-first [second-entry first-entry], got %v", purposes)
+	if len(requestIDs) != 2 || requestIDs[0] != "second-entry" || requestIDs[1] != "first-entry" {
+		t.Fatalf("expected newest-first [second-entry first-entry], got %v", requestIDs)
 	}
 }
 
@@ -477,7 +483,7 @@ func TestMultiDomainAndCrossSchoolAuditVisibilityAndTargetRedaction(t *testing.T
 		Value:   "Same Name",
 		Scope:   admin.Global,
 		Domains: []string{"verification", "billing"},
-		Purpose: "cross-school investigation",
+		Purpose: "investigation",
 		Limit:   20,
 	})
 	if err != nil {
@@ -571,7 +577,7 @@ func TestAuditSelectiveScopeUsesIndexWithoutWildcardOrPredicate(t *testing.T) {
 		if e = r.Append(ctx, iq.Audit{
 			Actor:     "op",
 			RequestID: "r",
-			Purpose:   "p",
+			Purpose:   "investigation",
 			Scope:     sc,
 			Scopes:    []admin.Scope{{School: "extra-" + sc.School, Group: "*", Module: "profiles"}},
 			Channel:   "admin",
@@ -663,7 +669,7 @@ func TestMalformedInputAuditSanitizationAndNonNullSlices(t *testing.T) {
 	if e = pool.QueryRow(ctx, `SELECT school,group_id,module,body FROM information_query.audit WHERE body->>'request_id'=$1`, reqID).Scan(&indexed.School, &indexed.Group, &indexed.Module, &body); e != nil {
 		t.Fatal(e)
 	}
-	if e = json.Unmarshal(body, &stored); e != nil || indexed != admin.Global || stored.Scope != indexed || stored.Purpose != "badpurpose" || stored.Channel != "unknown" || stored.Result != "invalid_request" || stored.Fields == nil || stored.Targets == nil || stored.Basis == nil {
+	if e = json.Unmarshal(body, &stored); e != nil || indexed != admin.Global || stored.Scope != indexed || stored.Purpose != "" || stored.Reason != "invalid_scope" || stored.Channel != "unknown" || stored.Result != "invalid_request" || stored.Fields == nil || stored.Targets == nil || stored.Basis == nil {
 		t.Fatal("stored denial", stored, e)
 	}
 	// Direct Repository.Append with nil slices must also round-trip as [] not null.
@@ -671,7 +677,7 @@ func TestMalformedInputAuditSanitizationAndNonNullSlices(t *testing.T) {
 	if err = r.Append(ctx, iq.Audit{
 		Actor:     actor.Key(),
 		RequestID: reqID + "-nil",
-		Purpose:   "provider denial",
+		Purpose:   "investigation",
 		Scope:     nilSliceScope,
 		Channel:   "admin",
 		Action:    "provider.query",
@@ -683,7 +689,7 @@ func TestMalformedInputAuditSanitizationAndNonNullSlices(t *testing.T) {
 
 	// Simulate an immutable row written by an older host and inspect its read projection.
 	if _, err = pool.Exec(ctx, `INSERT INTO information_query.audit(school,group_id,module,body)
-		VALUES('legacy','a02-group','profiles','{"scope":{"school":"","group":"a02-group","module":"profiles"},"channel":"legacy","action":"legacy","result":"forbidden","fields":["business"],"targets":null,"basis":null}')`); err != nil {
+		VALUES('legacy','a02-group','profiles','{"scope":{"school":"","group":"a02-group","module":"profiles"},"channel":"legacy","action":"legacy","result":"denied","purpose":"sensitive synthetic input","fields":["business"],"targets":null,"basis":null}')`); err != nil {
 		t.Fatal(err)
 	}
 	page, err := r.Read(ctx, iq.AuditFilter{Scope: admin.Scope{School: "*", Group: "a02-group", Module: "*"}, Limit: 100})
@@ -694,10 +700,10 @@ func TestMalformedInputAuditSanitizationAndNonNullSlices(t *testing.T) {
 		if !item.Scope.Valid() {
 			t.Fatalf("persisted invalid Scope in audit: %+v", item.Scope)
 		}
-		if strings.ContainsRune(item.Purpose, '\x00') || strings.ContainsRune(item.RequestID, '\x00') {
+		if strings.ContainsRune(item.RequestID, '\x00') {
 			t.Fatalf("persisted NUL byte in audit: %+v", item)
 		}
-		if item.Action == "unknown" && (item.Channel != "unknown" || item.Result != "denied" || len(item.Fields) != 0) {
+		if item.Action == "unknown" && (item.Channel != "unknown" || item.Result != "denied" || item.Purpose != "" || len(item.Fields) != 0) {
 			t.Fatal("legacy projection", item)
 		}
 		raw, err := json.Marshal(item)
@@ -773,6 +779,75 @@ func TestTransactionalVersionedMigrationsAndRollback(t *testing.T) {
 	}
 }
 
+func TestDeniedResultMigrationPreservesAuditEvidence(t *testing.T) {
+	dsn := os.Getenv("STUHELPER_INFORMATION_QUERY_TEST_DSN")
+	if dsn == "" {
+		t.Skip("isolated PostgreSQL DSN required")
+	}
+	ctx := context.Background()
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	control, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer control.Close()
+	name := "iq_migration_" + uniqueSuffix()
+	database := pgx.Identifier{name}.Sanitize()
+	if _, err := control.Exec(ctx, "CREATE DATABASE "+database); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if _, err := control.Exec(ctx, "DROP DATABASE "+database); err != nil {
+			t.Error(err)
+		}
+	}()
+	cfg = cfg.Copy()
+	cfg.ConnConfig.Database = name
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+
+	previous := fstest.MapFS{}
+	for _, name := range []string{"001_audit.sql", "002_audit_holds.sql", "002_audit_scopes_and_indexes.sql", "002_audit_search.sql"} {
+		path := "migrations/" + name
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		previous[path] = &fstest.MapFile{Data: data}
+	}
+	if err := postgres.MigrateFS(ctx, pool, previous, "migrations"); err != nil {
+		t.Fatal(err)
+	}
+	scope := admin.Scope{School: "school", Group: "group", Module: "profiles"}
+	if _, err := pool.Exec(ctx, `INSERT INTO information_query.audit(school,group_id,module,body)
+		VALUES('school','group','profiles', '{"scope":{"school":"school","group":"group","module":"profiles"},"request_id":"legacy-denial","actor":"synthetic-operator","action":"query","channel":"admin","result":"forbidden","targets":["synthetic-target"],"purpose":"synthetic historical evidence"}')`); err != nil {
+		t.Fatal(err)
+	}
+	repo := postgres.Repository{Pool: pool}
+	if err := repo.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	page, err := repo.Read(ctx, iq.AuditFilter{Scope: scope, Result: "denied", Limit: 10})
+	if err != nil || len(page.Items) != 1 {
+		t.Fatalf("migrated denial cannot be read: items=%d err=%v", len(page.Items), err)
+	}
+	got := page.Items[0]
+	if got.Result != "denied" || got.RequestID != "legacy-denial" || got.Actor != "synthetic-operator" ||
+		len(got.Targets) != 1 || got.Targets[0] != "synthetic-target" || got.Purpose != "" {
+		t.Fatal("migrated audit changed evidence or exposed old free text")
+	}
+	var originalPurpose string
+	if err := pool.QueryRow(ctx, `SELECT body->>'purpose' FROM information_query.audit WHERE body->>'request_id'='legacy-denial'`).Scan(&originalPurpose); err != nil || originalPurpose != "synthetic historical evidence" {
+		t.Fatalf("historical audit body changed: %v", err)
+	}
+}
+
 func TestAuditLegalHoldExclusionReleaseAndRoleIsolation(t *testing.T) {
 	dsn := os.Getenv("STUHELPER_INFORMATION_QUERY_TEST_DSN")
 	if dsn == "" {
@@ -796,15 +871,15 @@ func TestAuditLegalHoldExclusionReleaseAndRoleIsolation(t *testing.T) {
 	// Insert 4 expired audit rows: one matched by audit_id, one by request_id, one by target_account, one unheld.
 	var heldAuditID string
 	var rawID int64
-	body1, _ := json.Marshal(iq.Audit{Actor: "issuer:op", RequestID: "req-by-id", Purpose: "p1", Scope: admin.Scope{School: holdSchool, Group: "*", Module: "profiles"}, Targets: []string{"issuer:u1"}, Fields: []string{}, Basis: []string{}, CreatedAt: expiredAt})
+	body1, _ := json.Marshal(iq.Audit{Actor: "issuer:op", RequestID: "req-by-id", Purpose: "investigation", Scope: admin.Scope{School: holdSchool, Group: "*", Module: "profiles"}, Targets: []string{"issuer:u1"}, Fields: []string{}, Basis: []string{}, CreatedAt: expiredAt})
 	if e = pool.QueryRow(ctx, `INSERT INTO information_query.audit(school,group_id,module,body,created_at) VALUES($1,'*','profiles',$2,$3) RETURNING id`, holdSchool, body1, expiredAt).Scan(&rawID); e != nil {
 		t.Fatal(e)
 	}
 	heldAuditID = jsonNumberString(rawID)
 	for _, a := range []iq.Audit{
-		{Actor: "issuer:op", RequestID: "req-held-2", Purpose: "p2", Scope: admin.Scope{School: holdSchool, Group: "*", Module: "profiles"}, Targets: []string{"issuer:u2"}, Fields: []string{}, Basis: []string{}, CreatedAt: expiredAt},
-		{Actor: "issuer:op", RequestID: "req-3", Purpose: "p3", Scope: admin.Scope{School: holdSchool, Group: "*", Module: "profiles"}, Targets: []string{"issuer:held-target"}, Fields: []string{}, Basis: []string{}, CreatedAt: expiredAt},
-		{Actor: "issuer:op", RequestID: "req-unheld", Purpose: "p4", Scope: admin.Scope{School: holdSchool, Group: "*", Module: "profiles"}, Targets: []string{"issuer:normal"}, Fields: []string{}, Basis: []string{}, CreatedAt: expiredAt},
+		{Actor: "issuer:op", RequestID: "req-held-2", Purpose: "investigation", Scope: admin.Scope{School: holdSchool, Group: "*", Module: "profiles"}, Targets: []string{"issuer:u2"}, Fields: []string{}, Basis: []string{}, CreatedAt: expiredAt},
+		{Actor: "issuer:op", RequestID: "req-3", Purpose: "investigation", Scope: admin.Scope{School: holdSchool, Group: "*", Module: "profiles"}, Targets: []string{"issuer:held-target"}, Fields: []string{}, Basis: []string{}, CreatedAt: expiredAt},
+		{Actor: "issuer:op", RequestID: "req-unheld", Purpose: "investigation", Scope: admin.Scope{School: holdSchool, Group: "*", Module: "profiles"}, Targets: []string{"issuer:normal"}, Fields: []string{}, Basis: []string{}, CreatedAt: expiredAt},
 	} {
 		if e = r.Append(ctx, a); e != nil {
 			t.Fatal(e)
@@ -1005,9 +1080,9 @@ func TestAuditNewestFirstPaginationAndMultidimensionalFilters(t *testing.T) {
 	testScope := admin.Scope{School: "filter-school", Group: "filter-group", Module: "profiles"}
 	base := time.Date(2026, 11, 18, 1, 0, 0, 0, time.UTC)
 	entries := []iq.Audit{
-		{Actor: "issuer:admin-1", RequestID: "req-1", Purpose: "工单核查-1", Scope: testScope, Channel: "admin", Action: "query", Result: "success", Count: 1, Targets: []string{"issuer:student-a", "issuer:student-b"}, Fields: []string{"identity"}, Basis: []string{"information-query.profiles.read"}, CreatedAt: base},
-		{Actor: "issuer:admin-2", RequestID: "req-2", Purpose: "群聊核查-2", Scope: testScope, Channel: "bot_group", TargetGroup: "filter-group", Action: "query", Result: "forbidden", Count: 0, Targets: []string{"issuer:student-c"}, Fields: []string{}, Basis: []string{}, CreatedAt: base.Add(time.Minute)},
-		{Actor: "issuer:admin-1", RequestID: "req-3", Purpose: "申诉复查-3", Scope: testScope, Channel: "admin", Action: "query", Result: "success", Count: 2, Targets: []string{"issuer:student-b"}, Fields: []string{"document"}, Basis: []string{"information-query.document.read"}, CreatedAt: base.Add(2 * time.Minute)},
+		{Actor: "issuer:admin-1", RequestID: "req-1", Purpose: "investigation", Scope: testScope, Channel: "admin", Action: "query", Result: "success", Count: 1, Targets: []string{"issuer:student-a", "issuer:student-b"}, Fields: []string{"identity"}, Basis: []string{"information-query.profiles.read"}, CreatedAt: base},
+		{Actor: "issuer:admin-2", RequestID: "req-2", Purpose: "investigation", Scope: testScope, Channel: "bot_group", TargetGroup: "filter-group", Action: "query", Result: "denied", Count: 0, Targets: []string{"issuer:student-c"}, Fields: []string{}, Basis: []string{}, CreatedAt: base.Add(time.Minute)},
+		{Actor: "issuer:admin-1", RequestID: "req-3", Purpose: "investigation", Scope: testScope, Channel: "admin", Action: "query", Result: "success", Count: 2, Targets: []string{"issuer:student-b"}, Fields: []string{"document"}, Basis: []string{"information-query.document.read"}, CreatedAt: base.Add(2 * time.Minute)},
 	}
 	for _, entry := range entries {
 		if e = r.Append(ctx, entry); e != nil {
@@ -1021,7 +1096,7 @@ func TestAuditNewestFirstPaginationAndMultidimensionalFilters(t *testing.T) {
 	for step := 0; step < 10; step++ {
 		page, err := svc.Audit(ctx, account.Principal{Issuer: "issuer", Subject: "auditor"}, "audit-req", iq.AuditFilter{
 			Scope:   testScope,
-			Purpose: "本次查阅事由不参与过滤",
+			Purpose: "investigation",
 			After:   after,
 			Limit:   1,
 			Action:  "query",
@@ -1047,7 +1122,7 @@ func TestAuditNewestFirstPaginationAndMultidimensionalFilters(t *testing.T) {
 	until := base.Add(2 * time.Minute)
 	filtered, err := svc.Audit(ctx, account.Principal{Issuer: "issuer", Subject: "auditor"}, "audit-filter", iq.AuditFilter{
 		Scope:        admin.Scope{School: "filter-school", Group: "*", Module: "*"},
-		Purpose:      "核查学生B谁查过",
+		Purpose:      "investigation",
 		Limit:        20,
 		Actor:        "issuer:admin-1",
 		Target:       "issuer:student-b",
@@ -1062,9 +1137,9 @@ func TestAuditNewestFirstPaginationAndMultidimensionalFilters(t *testing.T) {
 	}
 	denied, err := svc.Audit(ctx, account.Principal{Issuer: "issuer", Subject: "auditor"}, "audit-denied", iq.AuditFilter{
 		Scope:   testScope,
-		Purpose: "核查拒绝记录",
+		Purpose: "investigation",
 		Limit:   20,
-		Result:  "forbidden",
+		Result:  "denied",
 		Channel: "bot_group",
 	})
 	if err != nil || len(denied.Items) != 1 || denied.Items[0].RequestID != "req-2" {

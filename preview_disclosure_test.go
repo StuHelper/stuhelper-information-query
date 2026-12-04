@@ -27,7 +27,7 @@ func TestBatchPreviewEchoAndLengthForEveryLeadKind(t *testing.T) {
 					t.Fatal("invalid account key fixture")
 				}
 			}
-			input := iq.BatchQuery{Kind: kind, Values: []string{boundary}, Scope: q.Scope, Domains: q.Domains, Purpose: "preview fixture"}
+			input := iq.BatchQuery{Kind: kind, Values: []string{boundary}, Scope: q.Scope, Domains: q.Domains}
 			ctx := context.Background()
 			delivery := iq.Delivery{Channel: "admin"}
 

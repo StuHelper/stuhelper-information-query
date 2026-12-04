@@ -21,8 +21,14 @@ type Handler struct {
 var allowedDomains = []string{"profiles", "verification", "catalog", "reviews", "resources", "billing", "groups"}
 var allowedFields = []string{"identity", "document", "material", "refund_payee"}
 
-func decode(w http.ResponseWriter, r *http.Request, v any) error {
-	r.Body = http.MaxBytesReader(w, r.Body, 16384)
+const (
+	maxJSONBodyBytes = 16 << 10
+	// Twenty 256-code-point leads may each use 12 JSON bytes per code point.
+	maxPreviewBodyBytes = 80 << 10
+)
+
+func decode(w http.ResponseWriter, r *http.Request, v any, limit int64) error {
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	d := json.NewDecoder(r.Body)
 	d.DisallowUnknownFields()
 	if e := d.Decode(v); e != nil {
@@ -85,7 +91,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var out any
 	if r.URL.Path == previewPath {
 		var q iq.BatchQuery
-		if err = decode(w, r, &q); err == nil {
+		if err = decode(w, r, &q, maxPreviewBodyBytes); err == nil {
 			out, err = h.Service.Preview(r.Context(), p, id, d, q)
 		} else {
 			err = reject(r.Context(), p, id, d, err)
@@ -95,7 +101,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == capabilitiesPath {
 		var q iq.CapabilitiesRequest
-		if err = decode(w, r, &q); err == nil {
+		if err = decode(w, r, &q, maxJSONBodyBytes); err == nil {
 			out, err = h.Service.Capabilities(r.Context(), p, d, q)
 			if err == nil && d.Channel == "admin" {
 				w.Header().Set("StuHelper-Account-Key", p.Key())
@@ -106,14 +112,14 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == auditPath {
 		var f iq.AuditFilter
-		if err = decode(w, r, &f); err == nil {
+		if err = decode(w, r, &f, maxJSONBodyBytes); err == nil {
 			out, err = h.Service.Audit(r.Context(), p, id, f)
 		} else {
 			err = reject(r.Context(), p, id, d, err)
 		}
 	} else {
 		var q iq.Query
-		if err = decode(w, r, &q); err == nil {
+		if err = decode(w, r, &q, maxJSONBodyBytes); err == nil {
 			out, err = h.Service.Query(r.Context(), p, id, d, q)
 		} else {
 			err = reject(r.Context(), p, id, d, err)

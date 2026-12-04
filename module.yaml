@@ -41,6 +41,7 @@ scenario_tests:
     - resolver_test.go#TestResolverFailureAndIsolation
     - service_test.go#TestScopeAndDomainIsolation
     - httpapi/handler_test.go#TestStructuredErrorReasonsAndNoSecretEcho
+    - httpapi/request_test.go#TestResolverInputRejectionIsAuditedAndReturnsBadRequest
     - service_test.go#TestOperatorCapabilitiesPreflight
     - httpapi/handler_test.go#TestCapabilitiesEndpointSDKIntegration
     - httpapi/handler_test.go#TestMalformedCapabilitiesBypassAudit
@@ -50,7 +51,8 @@ scenario_tests:
   IQ-06:
     - account_query_test.go#TestQueryRequiresCanonicalAccount
     - service_test.go#TestSensitiveMaskAuditAndFailure
-    - service_test.go#TestUnicodeMultilinePurposeAndControlChars
+    - service_test.go#TestStructuredPurposeAndExternalTicket
+    - httpapi/request_test.go#TestQueryAndAuditRejectFreeFormPurposeWithoutStoringIt
     - service_test.go#TestAuditFieldsExcludeMaskedAndBusinessAndDeniedResult
     - httpapi/handler_test.go#TestHTTPEndpointsStatusCodesAndOpenAPIContract
     - preview_test.go#TestBoundedBatchPreviewAuthorizationMaskingAndAudit
@@ -66,9 +68,12 @@ scenario_tests:
     - service_test.go#TestSensitiveMaskAuditAndFailure
   IQ-08:
     - service_test.go#TestBotDefaultAndGroupDelivery
+    - service_test.go#TestBotGroupUsesCurrentAudience
   IQ-09:
     - resolver_test.go#TestResolverFailureAndIsolation
     - service_test.go#TestSanitizedObserveHookStagesAndZeroLeak
+    - service_test.go#TestBotGroupDeniesSensitiveFieldsAndOtherScopes
+    - postgres/repository_test.go#TestSensitiveResponseRequiresCommittedAudit
   IQ-10:
     - cursor_test.go#TestCursorAuthenticityAndEquivalentSelections
     - cursor_test.go#TestConfiguredCursorKeyAcrossReplicas
@@ -84,11 +89,13 @@ scenario_tests:
   IQ-11:
     - postgres/repository_test.go#TestBoundedPruneAndMaintenancePrivileges
     - postgres/repository_test.go#TestTransactionalVersionedMigrationsAndRollback
+    - postgres/repository_test.go#TestDeniedResultMigrationPreservesAuditEvidence
     - postgres/repository_test.go#TestAuditLegalHoldExclusionReleaseAndRoleIsolation
     - postgres/repository_test.go#TestPruneSeesHoldCommittedWhileWaiting
     - postgres/repository_test.go#TestPendingStatsBoundedBacklogAndOldestTimestamp
   IQ-12:
     - preview_disclosure_test.go#TestBatchPreviewEchoAndLengthForEveryLeadKind
+    - httpapi/request_test.go#TestPreviewAcceptsFullUnicodeBatchWithinBodyLimit
     - preview_test.go#TestBoundedBatchPreviewAuthorizationMaskingAndAudit
     - httpapi/handler_test.go#TestBatchPreviewHTTPRejectsSensitiveFieldsAndSupportsSDK
     - postgres/preview_test.go#TestBatchPreviewSanitizesStoredAggregateAndProviderAudit

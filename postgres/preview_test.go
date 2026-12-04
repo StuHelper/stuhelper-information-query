@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"os"
-	"strings"
 	"testing"
 	"time"
 
@@ -73,7 +72,6 @@ func TestBatchPreviewSanitizesStoredAggregateAndProviderAudit(t *testing.T) {
 	lead := (account.Principal{Issuer: "fixture", Subject: "preview-target"}).Key()
 	query := iq.BatchQuery{
 		Kind: "account", Values: []string{lead}, Scope: scope, Domains: []string{"profiles"},
-		Purpose: "operator reason " + lead,
 	}
 	service := iq.Service{Auth: allow{}, Repo: repo, Providers: map[string]iq.Provider{"profiles": previewAuditProvider{repo}}}
 	delivery := iq.Delivery{Channel: "admin"}
@@ -101,7 +99,7 @@ func TestBatchPreviewSanitizesStoredAggregateAndProviderAudit(t *testing.T) {
 	}
 	summarized := false
 	for _, entry := range page.Items {
-		if len(entry.Targets) != 0 || strings.Contains(entry.Purpose, lead) {
+		if len(entry.Targets) != 0 || entry.Purpose != "batch_preview" || entry.TicketReference != "" {
 			t.Error("scoped audit returned a preview target")
 		}
 		if entry.RequestID == "preview-success" {

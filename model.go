@@ -46,14 +46,15 @@ func (e *ErrorDetail) Unwrap() error {
 }
 
 type Query struct {
-	Kind    string      `json:"kind"`
-	Value   string      `json:"value"`
-	Scope   admin.Scope `json:"scope"`
-	Domains []string    `json:"domains"`
-	Fields  []string    `json:"fields"`
-	Purpose string      `json:"purpose"`
-	Limit   int         `json:"limit"`
-	After   string      `json:"after"`
+	Kind            string      `json:"kind"`
+	Value           string      `json:"value"`
+	Scope           admin.Scope `json:"scope"`
+	Domains         []string    `json:"domains"`
+	Fields          []string    `json:"fields"`
+	Purpose         string      `json:"purpose"`
+	TicketReference string      `json:"ticket_reference,omitempty"`
+	Limit           int         `json:"limit"`
+	After           string      `json:"after"`
 }
 
 // String prevents accidental query-value disclosure through common log formatting.
@@ -97,37 +98,40 @@ type Provider interface {
 	Query(context.Context, account.Principal, Query) ([]Record, error)
 }
 type Audit struct {
-	ID           string                   `json:"id"`
-	Actor        string                   `json:"actor"`
-	RequestID    string                   `json:"request_id"`
-	Purpose      string                   `json:"purpose"`
-	Scope        admin.Scope              `json:"scope"`
-	Channel      string                   `json:"channel"`
-	TargetGroup  string                   `json:"target_group"`
-	Action       string                   `json:"action"`
-	Result       string                   `json:"result"`
-	Count        int                      `json:"count"`
-	LeadKind     string                   `json:"lead_kind,omitempty"`
-	LeadDigest   string                   `json:"lead_digest,omitempty"`
-	Targets      []string                 `json:"targets"`
-	Fields       []string                 `json:"fields"`
-	Basis        []string                 `json:"basis"`
-	CreatedAt    time.Time                `json:"created_at"`
-	Scopes       []admin.Scope            `json:"-"`
-	TargetScopes map[string][]admin.Scope `json:"-"`
+	ID              string                   `json:"id"`
+	Actor           string                   `json:"actor"`
+	RequestID       string                   `json:"request_id"`
+	Purpose         string                   `json:"purpose,omitempty"`
+	TicketReference string                   `json:"ticket_reference,omitempty"`
+	Scope           admin.Scope              `json:"scope"`
+	Channel         string                   `json:"channel"`
+	TargetGroup     string                   `json:"target_group"`
+	Action          string                   `json:"action"`
+	Result          string                   `json:"result"`
+	Reason          string                   `json:"reason,omitempty"`
+	Count           int                      `json:"count"`
+	LeadKind        string                   `json:"lead_kind,omitempty"`
+	LeadDigest      string                   `json:"lead_digest,omitempty"`
+	Targets         []string                 `json:"targets"`
+	Fields          []string                 `json:"fields"`
+	Basis           []string                 `json:"basis"`
+	CreatedAt       time.Time                `json:"created_at"`
+	Scopes          []admin.Scope            `json:"-"`
+	TargetScopes    map[string][]admin.Scope `json:"-"`
 }
 type AuditFilter struct {
-	Scope        admin.Scope `json:"scope"`
-	Purpose      string      `json:"purpose"`
-	After        string      `json:"after,omitempty"`
-	Limit        int         `json:"limit"`
-	Actor        string      `json:"actor,omitempty"`
-	Target       string      `json:"target,omitempty"`
-	Action       string      `json:"action,omitempty"`
-	Result       string      `json:"result,omitempty"`
-	Channel      string      `json:"channel,omitempty"`
-	CreatedFrom  *time.Time  `json:"created_from,omitempty"`
-	CreatedUntil *time.Time  `json:"created_until,omitempty"`
+	Scope           admin.Scope `json:"scope"`
+	Purpose         string      `json:"purpose"`
+	TicketReference string      `json:"ticket_reference,omitempty"`
+	After           string      `json:"after,omitempty"`
+	Limit           int         `json:"limit"`
+	Actor           string      `json:"actor,omitempty"`
+	Target          string      `json:"target,omitempty"`
+	Action          string      `json:"action,omitempty"`
+	Result          string      `json:"result,omitempty"`
+	Channel         string      `json:"channel,omitempty"`
+	CreatedFrom     *time.Time  `json:"created_from,omitempty"`
+	CreatedUntil    *time.Time  `json:"created_until,omitempty"`
 }
 type AuditPage struct {
 	Items      []Audit `json:"items"`
@@ -169,13 +173,13 @@ type CapabilitiesRequest struct {
 }
 
 type Capabilities struct {
-	Scope            admin.Scope `json:"scope"`
-	AllowedDomains   []string    `json:"allowed_domains"`
-	AllowedFields    []string    `json:"allowed_fields"`
-	AvailableDomains []string    `json:"available_domains"`
-	AvailableKinds   []string    `json:"available_kinds"`
-	AuditReadable    bool        `json:"audit_readable"`
-	BotEnabled       bool        `json:"bot_enabled"`
+	Scope                 admin.Scope         `json:"scope"`
+	AllowedDomains        []string            `json:"allowed_domains"`
+	AllowedFieldsByDomain map[string][]string `json:"allowed_fields_by_domain"`
+	AvailableDomains      []string            `json:"available_domains"`
+	AvailableKinds        []string            `json:"available_kinds"`
+	AuditReadable         bool                `json:"audit_readable"`
+	BotEnabled            bool                `json:"bot_enabled"`
 }
 
 // Resolver filters effective scope before stable exclusive pagination (maximum 50).
@@ -198,7 +202,6 @@ type BatchQuery struct {
 	Values  []string    `json:"values"`
 	Scope   admin.Scope `json:"scope"`
 	Domains []string    `json:"domains"`
-	Purpose string      `json:"purpose"`
 }
 
 func (BatchQuery) String() string     { return "informationquery.BatchQuery{redacted}" }

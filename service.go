@@ -17,8 +17,15 @@ var domains = []string{"profiles", "verification", "catalog", "reviews", "resour
 var categories = []string{"identity", "document", "material", "refund_payee"}
 var kinds = []string{"name", "student_id", "staff_id", "qq", "account"}
 var auditChannels = []string{"admin", "bot_private", "bot_group", "unknown"}
-var auditActions = []string{"query", "query.rejected", "audit.query", "audit.rejected", "provider.query", "batch.preview"}
-var auditResults = []string{"success", "denied", "invalid_request", "unauthenticated", "unavailable"}
+var auditActions = []string{"query", "query.rejected", "audit.query", "audit.rejected", "provider.query", "batch.preview", "unknown"}
+var auditResults = []string{"success", "denied", "invalid_request", "unauthenticated", "unavailable", "unknown"}
+var auditReasons = []string{
+	"invalid_parameter", "invalid_scope", "school_required", "invalid_account_key", "invalid_lead",
+	"cursor_mismatch", "candidate_changed", "payload_too_large", "bot_disabled", "bot_forbidden",
+	"channel_forbidden", "group_sensitive_forbidden", "group_scope_forbidden", "group_unavailable", "domain_forbidden", "field_forbidden",
+	"audit_forbidden", "unauthenticated", "auth_unavailable", "resolver_unavailable", "provider_unavailable",
+	"audit_unavailable", "catalog_self_only",
+}
 
 func detailErr(base error, reason, domain, field string) error {
 	code := "unavailable"
@@ -44,13 +51,12 @@ type Service struct {
 	Resolvers  map[string]Resolver // name/student_id/staff_id: verification; qq: qq-binding
 	Providers  map[string]Provider // immutable after host assembly
 	BotEnabled bool                // disabled by default, including platform administrators
-	Now        func() time.Time
-	Observe    func(Event) // optional sanitized diagnostic hook
+	// GroupMember uses the owning Groups module's current joined-member facts.
+	GroupMember func(ctx context.Context, group, school, owner string) (bool, error)
+	Now         func() time.Time
+	Observe     func(Event) // optional sanitized diagnostic hook
 }
 
-func isDisallowedTextControl(r rune) bool {
-	return unicode.IsControl(r) && r != '\n' && r != '\r' && r != '\t'
-}
 func clean(v string, max int) bool {
 	return v != "" && len(v) <= max && utf8.ValidString(v) && !strings.ContainsFunc(v, unicode.IsControl)
 }
@@ -63,9 +69,6 @@ func validQueryValue(kind, value string) bool {
 }
 func validLeadText(value string) bool {
 	return utf8.ValidString(value) && value != "" && utf8.RuneCountInString(value) <= 256 && !strings.ContainsFunc(value, unicode.IsControl)
-}
-func cleanText(v string, max int) bool {
-	return v != "" && len(v) <= max*4 && utf8.ValidString(v) && utf8.RuneCountInString(v) <= max && !strings.ContainsFunc(v, isDisallowedTextControl)
 }
 func scopeOK(s admin.Scope) bool { return s.Valid() }
 func selection(v, allowed []string, min int) bool {
@@ -136,8 +139,8 @@ func addTargetScope(m map[string][]admin.Scope, target string, sc admin.Scope) {
 		m[target] = append(list, sc)
 	}
 }
-func (s Service) start(p account.Principal, requestID, purpose, action string, scope admin.Scope, d Delivery) Audit {
-	return Audit{Actor: p.Key(), RequestID: requestID, Purpose: purpose, Action: action, Scope: scope, Channel: d.Channel, TargetGroup: d.Group, Targets: []string{}, Fields: []string{}, Basis: []string{}, CreatedAt: s.now(), Scopes: []admin.Scope{}, TargetScopes: map[string][]admin.Scope{}}
+func (s Service) start(p account.Principal, requestID, action string, scope admin.Scope, d Delivery) Audit {
+	return Audit{Actor: p.Key(), RequestID: requestID, Action: action, Scope: scope, Channel: d.Channel, TargetGroup: d.Group, Targets: []string{}, Fields: []string{}, Basis: []string{}, CreatedAt: s.now(), Scopes: []admin.Scope{}, TargetScopes: map[string][]admin.Scope{}}
 }
 func (s Service) finish(ctx context.Context, a Audit, err error) error {
 	a.Result = "success"
@@ -145,12 +148,19 @@ func (s Service) finish(ctx context.Context, a Audit, err error) error {
 		switch {
 		case errors.Is(err, ErrForbidden):
 			a.Result = "denied"
+			a.Reason = "channel_forbidden"
 		case errors.Is(err, ErrInvalid):
 			a.Result = ErrInvalid.Error()
+			a.Reason = "invalid_parameter"
 		case errors.Is(err, ErrUnauthenticated):
 			a.Result = ErrUnauthenticated.Error()
+			a.Reason = "unauthenticated"
 		default:
 			a.Result = "unavailable"
+		}
+		var detail *ErrorDetail
+		if errors.As(err, &detail) && detail != nil && detail.Reason != "" {
+			a.Reason = detail.Reason
 		}
 	}
 	a = SanitizeAuditForContext(ctx, a)
@@ -170,7 +180,24 @@ func (s Service) finish(ctx context.Context, a Audit, err error) error {
 	return err
 }
 func validDelivery(d Delivery) bool {
-	return (d.Channel == "admin" || d.Channel == "bot_private") && d.Group == "" || d.Channel == "bot_group" && clean(d.Group, 128)
+	return (d.Channel == "admin" || d.Channel == "bot_private") && d.Group == "" || d.Channel == "bot_group" && d.Group != "*" && clean(d.Group, 128)
+}
+
+// Bot delivery is bound to the authenticated conversation before any lead is resolved.
+func (s Service) checkDeliveryScope(d Delivery, scope admin.Scope, fields []string) error {
+	if d.Channel != "admin" && !s.BotEnabled {
+		return detailErr(ErrForbidden, "bot_disabled", "", "")
+	}
+	if d.Channel != "bot_group" {
+		return nil
+	}
+	if scope.Group != d.Group {
+		return detailErr(ErrForbidden, "group_scope_forbidden", "", "")
+	}
+	if len(fields) != 0 {
+		return detailErr(ErrForbidden, "group_sensitive_forbidden", "", fields[0])
+	}
+	return nil
 }
 
 // queryAuthorizer reuses successful checks only within one Query for one principal.
@@ -211,7 +238,7 @@ func (s Service) checkCatalogScope(p account.Principal, scope admin.Scope, reque
 }
 
 func (s Service) Query(ctx context.Context, p account.Principal, id string, d Delivery, q Query) (out Result, err error) {
-	a := s.start(p, id, q.Purpose, "query", q.Scope, d)
+	a := s.start(p, id, "query", q.Scope, d)
 	defer func() {
 		err = s.finish(ctx, a, err)
 		if err != nil {
@@ -229,9 +256,11 @@ func (s Service) Query(ctx context.Context, p account.Principal, id string, d De
 	if q.Kind == "account" && !validQueryValue(q.Kind, q.Value) {
 		return out, detailErr(ErrInvalid, "invalid_account_key", "", "")
 	}
-	if !clean(id, 128) || !cleanText(q.Purpose, 512) || (q.Kind != "account" && !validQueryValue(q.Kind, q.Value)) || !validDelivery(d) || !selection(q.Domains, domains, 1) || !selection(q.Fields, categories, 0) || q.Limit < 1 || q.Limit > 100 || len(q.After) > 4096 || !slices.Contains(kinds, q.Kind) {
+	if !clean(id, 128) || !validPurpose(q.Purpose, q.TicketReference) || (q.TicketReference != "" && strings.EqualFold(q.TicketReference, q.Value)) || (q.Kind != "account" && !validQueryValue(q.Kind, q.Value)) || !validDelivery(d) || !selection(q.Domains, domains, 1) || !selection(q.Fields, categories, 0) || q.Limit < 1 || q.Limit > 100 || len(q.After) > 4096 || !slices.Contains(kinds, q.Kind) {
 		return out, detailErr(ErrInvalid, "invalid_parameter", "", "")
 	}
+	a.Purpose, a.TicketReference = q.Purpose, q.TicketReference
+	ctx = withAuditPurpose(ctx, a)
 	if (q.Kind == "student_id" || q.Kind == "staff_id") && q.Scope.School == "*" {
 		return out, detailErr(ErrInvalid, "school_required", "", "")
 	}
@@ -242,13 +271,16 @@ func (s Service) Query(ctx context.Context, p account.Principal, id string, d De
 	for _, domain := range q.Domains {
 		addScope(&a.Scopes, admin.Scope{School: q.Scope.School, Group: q.Scope.Group, Module: domain})
 	}
+	if err = s.checkDeliveryScope(d, q.Scope, q.Fields); err != nil {
+		return out, err
+	}
 	if d.Channel != "admin" {
-		if !s.BotEnabled {
-			return out, detailErr(ErrForbidden, "bot_disabled", "", "")
-		}
 		if err = s.evaluate(ctx, p, "information-query.bot", q.Scope, &a, "bot_forbidden", "", ""); err != nil {
 			return out, err
 		}
+	}
+	if err = s.checkGroupCaller(ctx, d, q.Scope, p); err != nil {
+		return out, err
 	}
 	if err = s.checkCatalogScope(p, q.Scope, q.Domains, q.Kind, []string{q.Value}); err != nil {
 		return out, err
@@ -323,16 +355,7 @@ func (s Service) queryRecords(ctx context.Context, p account.Principal, q Query,
 		records, e := provider.Query(ctx, p, pq)
 		callDuration := time.Since(callStart)
 		if e != nil {
-			if errors.Is(e, ErrForbidden) {
-				s.observe(Event{RequestID: a.RequestID, Stage: StageProvider, Domain: domain, Kind: q.Kind, Code: "forbidden", Duration: callDuration})
-				return out, detailErr(ErrForbidden, "domain_forbidden", domain, "")
-			}
-			if errors.Is(e, ErrUnauthenticated) {
-				s.observe(Event{RequestID: a.RequestID, Stage: StageProvider, Domain: domain, Kind: q.Kind, Code: "unauthenticated", Duration: callDuration})
-				return out, detailErr(ErrUnauthenticated, "unauthenticated", "", "")
-			}
-			s.observe(Event{RequestID: a.RequestID, Stage: StageProvider, Domain: domain, Kind: q.Kind, Code: "provider_error", Duration: callDuration})
-			return out, detailErr(ErrUnavailable, "provider_unavailable", domain, "")
+			return out, s.providerQueryError(e, a.RequestID, domain, q.Kind, callDuration)
 		}
 		if len(records) > pq.Limit {
 			s.observe(Event{RequestID: a.RequestID, Stage: StageContract, Domain: domain, Kind: q.Kind, Code: "record_limit_exceeded", Duration: callDuration})
@@ -398,8 +421,28 @@ func (s Service) queryRecords(ctx context.Context, p account.Principal, q Query,
 	}
 	return out, nil
 }
+
+func (s Service) providerQueryError(err error, requestID, domain, kind string, duration time.Duration) error {
+	var detail error
+	switch {
+	case errors.Is(err, ErrForbidden):
+		detail = detailErr(ErrForbidden, "domain_forbidden", domain, "")
+	case errors.Is(err, ErrUnauthenticated):
+		detail = detailErr(ErrUnauthenticated, "unauthenticated", "", "")
+	case errors.Is(err, ErrInvalid):
+		detail = detailErr(ErrInvalid, "invalid_parameter", domain, "")
+	default:
+		detail = detailErr(ErrUnavailable, "provider_unavailable", domain, "")
+	}
+	code := detail.Error()
+	if errors.Is(detail, ErrUnavailable) {
+		code = "provider_error"
+	}
+	s.observe(Event{RequestID: requestID, Stage: StageProvider, Domain: domain, Kind: kind, Code: code, Duration: duration})
+	return detail
+}
 func (s Service) Audit(ctx context.Context, p account.Principal, id string, f AuditFilter) (out AuditPage, err error) {
-	a := s.start(p, id, f.Purpose, "audit.query", f.Scope, Delivery{Channel: "admin"})
+	a := s.start(p, id, "audit.query", f.Scope, Delivery{Channel: "admin"})
 	defer func() {
 		err = s.finish(ctx, a, err)
 		if err != nil {
@@ -412,10 +455,13 @@ func (s Service) Audit(ctx context.Context, p account.Principal, id string, f Au
 	if !f.Scope.Valid() {
 		return out, detailErr(ErrInvalid, "invalid_scope", "", "")
 	}
-	if !clean(id, 128) || !cleanText(f.Purpose, 512) || f.Limit < 1 || f.Limit > 100 {
+	if !clean(id, 128) || !validPurpose(f.Purpose, f.TicketReference) || f.Limit < 1 || f.Limit > 100 {
 		return out, detailErr(ErrInvalid, "invalid_parameter", "", "")
 	}
-	if (f.Actor != "" && !clean(f.Actor, 2048)) || (f.Target != "" && !clean(f.Target, 2048)) || (f.Action != "" && !clean(f.Action, 128)) || (f.Result != "" && !clean(f.Result, 128)) || (f.Channel != "" && !clean(f.Channel, 128)) {
+	a.Purpose, a.TicketReference = f.Purpose, f.TicketReference
+	if (f.Actor != "" && !clean(f.Actor, 2048)) || (f.Target != "" && !clean(f.Target, 2048)) ||
+		(f.Action != "" && !slices.Contains(auditActions, f.Action)) || (f.Result != "" && !slices.Contains(auditResults, f.Result)) ||
+		(f.Channel != "" && !slices.Contains(auditChannels, f.Channel)) {
 		return out, detailErr(ErrInvalid, "invalid_parameter", "", "")
 	}
 	if (f.CreatedFrom != nil && f.CreatedFrom.IsZero()) || (f.CreatedUntil != nil && f.CreatedUntil.IsZero()) || (f.CreatedFrom != nil && f.CreatedUntil != nil && f.CreatedFrom.After(*f.CreatedUntil)) {
@@ -471,11 +517,7 @@ func (s Service) reject(ctx context.Context, p account.Principal, id string, d D
 	if !validDelivery(d) {
 		d = Delivery{Channel: "unknown"}
 	}
-	purpose := "invalid request"
-	if errors.Is(cause, ErrForbidden) {
-		purpose = "channel forbidden"
-	}
-	a := s.start(p, id, purpose, action, admin.Global, d)
+	a := s.start(p, id, action, admin.Global, d)
 	return s.finish(ctx, a, cause)
 }
 
@@ -508,33 +550,38 @@ func (s Service) Capabilities(ctx context.Context, p account.Principal, d Delive
 		return out, ErrInvalid
 	}
 	scope := admin.Global
+	if d.Channel == "bot_group" {
+		scope.Group = d.Group
+	}
 	if req.Scope != nil {
 		if !scopeOK(*req.Scope) {
 			return out, ErrInvalid
 		}
 		scope = *req.Scope
 	}
-	if s.Auth == nil {
-		return out, ErrUnavailable
+	if err = s.checkDeliveryScope(d, scope, nil); err != nil {
+		return out, err
 	}
-	if d.Channel != "admin" {
-		if !s.BotEnabled {
-			return out, ErrForbidden
+	botAllowed := false
+	if s.BotEnabled {
+		botAllowed, err = s.checkCapability(ctx, p, "information-query.bot", scope)
+		if err != nil {
+			return out, err
 		}
-		ok, e := s.checkCapability(ctx, p, "information-query.bot", scope)
-		if e != nil {
-			return out, e
-		}
-		if !ok {
-			return out, ErrForbidden
-		}
+	}
+	if d.Channel != "admin" && !botAllowed {
+		return out, detailErr(ErrForbidden, "bot_forbidden", "", "")
+	}
+	if err = s.checkGroupCaller(ctx, d, scope, p); err != nil {
+		return out, err
 	}
 	out = Capabilities{
-		Scope:            scope,
-		AllowedDomains:   []string{},
-		AllowedFields:    []string{},
-		AvailableDomains: []string{},
-		AvailableKinds:   []string{},
+		Scope:                 scope,
+		AllowedDomains:        []string{},
+		AllowedFieldsByDomain: map[string][]string{},
+		BotEnabled:            botAllowed,
+		AvailableDomains:      []string{},
+		AvailableKinds:        []string{},
 	}
 	for _, domain := range domains {
 		if s.Providers[domain] != nil {
@@ -549,37 +596,25 @@ func (s Service) Capabilities(ctx context.Context, p account.Principal, d Delive
 		if e != nil {
 			return Capabilities{}, e
 		}
-		if ok {
-			out.AllowedDomains = append(out.AllowedDomains, domain)
+		if !ok {
+			continue
 		}
-	}
-	for _, category := range categories {
-		capName := "information-query." + fieldCapability(category) + ".read"
-		ok, e := s.checkCapability(ctx, p, capName, scope)
-		if e != nil {
-			return Capabilities{}, e
-		}
-		if !ok && scope.Module == "*" && len(out.AllowedDomains) > 0 {
-			allAllowed := true
-			for _, domain := range out.AllowedDomains {
-				domainScope := scope
-				domainScope.Module = domain
-				domainOK, de := s.checkCapability(ctx, p, capName, domainScope)
-				if de != nil {
-					return Capabilities{}, de
+		out.AllowedDomains = append(out.AllowedDomains, domain)
+		fields := []string{}
+		if d.Channel != "bot_group" {
+			for _, category := range categories {
+				allowed, e := s.checkCapability(ctx, p, "information-query."+fieldCapability(category)+".read", domainScope)
+				if e != nil {
+					return Capabilities{}, e
 				}
-				if !domainOK {
-					allAllowed = false
-					break
+				if allowed {
+					fields = append(fields, category)
 				}
 			}
-			ok = allAllowed
 		}
-		if ok {
-			out.AllowedFields = append(out.AllowedFields, category)
-		}
+		out.AllowedFieldsByDomain[domain] = fields
 	}
-	for _, kind := range []string{"name", "student_id", "staff_id", "qq", "account"} {
+	for _, kind := range kinds {
 		if kind == "account" || s.Resolvers[kind] != nil {
 			out.AvailableKinds = append(out.AvailableKinds, kind)
 		}
@@ -590,13 +625,6 @@ func (s Service) Capabilities(ctx context.Context, p account.Principal, d Delive
 			return Capabilities{}, e
 		}
 		out.AuditReadable = ok
-	}
-	if s.BotEnabled {
-		ok, e := s.checkCapability(ctx, p, "information-query.bot", scope)
-		if e != nil {
-			return Capabilities{}, e
-		}
-		out.BotEnabled = ok
 	}
 	return out, nil
 }
