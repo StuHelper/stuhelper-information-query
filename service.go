@@ -17,7 +17,7 @@ var domains = []string{"profiles", "verification", "catalog", "reviews", "resour
 var categories = []string{"identity", "document", "material", "refund_payee"}
 var kinds = []string{"name", "student_id", "staff_id", "qq", "account"}
 var auditChannels = []string{"admin", "bot_private", "bot_group", "unknown"}
-var auditActions = []string{"query", "query.rejected", "audit.query", "audit.rejected", "provider.query", "batch.preview", "unknown"}
+var auditActions = []string{"query", "query.rejected", "audit.query", "audit.rejected", "provider.query", "batch.preview", "users.search", "unknown"}
 var auditResults = []string{"success", "denied", "invalid_request", "unauthenticated", "unavailable", "unknown"}
 var auditReasons = []string{
 	"invalid_parameter", "invalid_scope", "school_required", "invalid_account_key", "invalid_lead",
@@ -47,6 +47,8 @@ type Service struct {
 	// CursorKey signs continuations and batch audit digests. A nil key is process-local.
 	CursorKey  *[32]byte
 	Auth       Authorizer
+	Scopes     func(context.Context, account.Principal, string) ([]admin.Scope, error)
+	Users      UserDirectory
 	Repo       Repository
 	Resolvers  map[string]Resolver // name/student_id/staff_id: verification; qq: qq-binding
 	Providers  map[string]Provider // immutable after host assembly
@@ -250,16 +252,24 @@ func (s Service) Query(ctx context.Context, p account.Principal, id string, d De
 	if !p.Valid() {
 		return out, detailErr(ErrUnauthenticated, "unauthenticated", "", "")
 	}
-	if !scopeOK(q.Scope) {
-		return out, detailErr(ErrInvalid, "invalid_scope", "", "")
-	}
 	if q.Kind == "account" && !validQueryValue(q.Kind, q.Value) {
 		return out, detailErr(ErrInvalid, "invalid_account_key", "", "")
 	}
-	if !clean(id, 128) || !validPurpose(q.Purpose, q.TicketReference) || (q.TicketReference != "" && strings.EqualFold(q.TicketReference, q.Value)) || (q.Kind != "account" && !validQueryValue(q.Kind, q.Value)) || !validDelivery(d) || !selection(q.Domains, domains, 1) || !selection(q.Fields, categories, 0) || q.Limit < 1 || q.Limit > 100 || len(q.After) > 4096 || !slices.Contains(kinds, q.Kind) {
+	if !clean(id, 128) || (q.Kind != "account" && !validQueryValue(q.Kind, q.Value)) || !validDelivery(d) || !selection(q.Domains, domains, 1) || !selection(q.Fields, categories, 0) || q.Limit < 1 || q.Limit > 100 || len(q.After) > 4096 || !slices.Contains(kinds, q.Kind) {
 		return out, detailErr(ErrInvalid, "invalid_parameter", "", "")
 	}
-	a.Purpose, a.TicketReference = q.Purpose, q.TicketReference
+	if q.Scope == (admin.Scope{}) && d.Channel == "admin" {
+		q.Scope, err = s.queryDefaultScope(ctx, p, q.Domains, "")
+		if err != nil {
+			return out, err
+		}
+		a.Scope = q.Scope
+	}
+	if !scopeOK(q.Scope) {
+		return out, detailErr(ErrInvalid, "invalid_scope", "", "")
+	}
+	q.Purpose = "support"
+	a.Purpose = q.Purpose
 	ctx = withAuditPurpose(ctx, a)
 	if (q.Kind == "student_id" || q.Kind == "staff_id") && q.Scope.School == "*" {
 		return out, detailErr(ErrInvalid, "school_required", "", "")
@@ -452,13 +462,25 @@ func (s Service) Audit(ctx context.Context, p account.Principal, id string, f Au
 	if !p.Valid() {
 		return out, detailErr(ErrUnauthenticated, "unauthenticated", "", "")
 	}
+	if !clean(id, 128) || f.Limit < 1 || f.Limit > 100 {
+		return out, detailErr(ErrInvalid, "invalid_parameter", "", "")
+	}
+	if f.Scope == (admin.Scope{}) {
+		grants, e := s.grantedScopes(ctx, p, "information-query.audit.read", admin.Global)
+		if e != nil {
+			return out, scopeError(e, "audit_forbidden", "")
+		}
+		if len(grants) == 0 {
+			return out, detailErr(ErrForbidden, "audit_forbidden", "", "")
+		}
+		sortScopes(grants)
+		f.Scope = grants[0]
+		a.Scope = f.Scope
+	}
 	if !f.Scope.Valid() {
 		return out, detailErr(ErrInvalid, "invalid_scope", "", "")
 	}
-	if !clean(id, 128) || !validPurpose(f.Purpose, f.TicketReference) || f.Limit < 1 || f.Limit > 100 {
-		return out, detailErr(ErrInvalid, "invalid_parameter", "", "")
-	}
-	a.Purpose, a.TicketReference = f.Purpose, f.TicketReference
+	a.Purpose = "compliance"
 	if (f.Actor != "" && !clean(f.Actor, 2048)) || (f.Target != "" && !clean(f.Target, 2048)) ||
 		(f.Action != "" && !slices.Contains(auditActions, f.Action)) || (f.Result != "" && !slices.Contains(auditResults, f.Result)) ||
 		(f.Channel != "" && !slices.Contains(auditChannels, f.Channel)) {
@@ -558,6 +580,12 @@ func (s Service) Capabilities(ctx context.Context, p account.Principal, d Delive
 			return out, ErrInvalid
 		}
 		scope = *req.Scope
+	}
+	if req.Scope == nil && d.Channel == "admin" && s.Scopes != nil {
+		scope, err = s.capabilitiesDefaultScope(ctx, p)
+		if err != nil {
+			return out, err
+		}
 	}
 	if err = s.checkDeliveryScope(d, scope, nil); err != nil {
 		return out, err

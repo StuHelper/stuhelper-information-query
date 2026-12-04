@@ -7,7 +7,6 @@ import (
 	iq "github.com/StuHelper/stuhelper-information-query"
 	"github.com/StuHelper/stuhelper-information-query/httpapi"
 	"github.com/StuHelper/stuhelper-platform/account"
-	"github.com/StuHelper/stuhelper-platform/admin"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -128,7 +127,7 @@ func TestResolverInputRejectionIsAuditedAndReturnsBadRequest(t *testing.T) {
 		path string
 		body string
 	}{
-		{"query", "{\"kind\":\"qq\",\"value\":\"synthetic-input\",\"scope\":{\"school\":\"*\",\"group\":\"*\",\"module\":\"*\"},\"domains\":[\"profiles\"],\"purpose\":\"investigation\",\"limit\":20}"},
+		{"query", "{\"kind\":\"qq\",\"value\":\"synthetic-input\",\"scope\":{\"school\":\"*\",\"group\":\"*\",\"module\":\"*\"},\"domains\":[\"profiles\"],\"limit\":20}"},
 		{"preview", "{\"kind\":\"qq\",\"values\":[\"synthetic-input\"],\"scope\":{\"school\":\"*\",\"group\":\"*\",\"module\":\"*\"},\"domains\":[\"profiles\"]}"},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
@@ -147,7 +146,7 @@ func TestResolverInputRejectionIsAuditedAndReturnsBadRequest(t *testing.T) {
 	}
 }
 
-func TestQueryAndAuditRejectFreeFormPurposeWithoutStoringIt(t *testing.T) {
+func TestQueryAndAuditRejectRemovedReasonFieldsWithoutStoringThem(t *testing.T) {
 	repo := &observedRepo{}
 	svc := &iq.Service{Auth: allowAll{}, Repo: repo}
 	h := httpapi.Handler{Service: svc, Identity: func(*http.Request) (account.Principal, iq.Delivery, string) {
@@ -156,17 +155,14 @@ func TestQueryAndAuditRejectFreeFormPurposeWithoutStoringIt(t *testing.T) {
 	accountKey := (account.Principal{Issuer: "test", Subject: "candidate"}).Key()
 	for _, tc := range []struct {
 		path string
-		body any
+		body string
 	}{
-		{"query", iq.Query{Kind: "account", Value: accountKey, Scope: admin.Global, Domains: []string{"profiles"}, Purpose: "synthetic-input", Limit: 10}},
-		{"audit/query", iq.AuditFilter{Scope: admin.Global, Purpose: "synthetic-input", Limit: 10}},
+		{"query", `{"kind":"account","value":"` + accountKey + `","domains":["profiles"],"limit":10,"purpose":"synthetic-input"}`},
+		{"audit/query", `{"limit":10,"ticket_reference":"synthetic-input"}`},
+		{"audit/query", `{"limit":10,"reason":"synthetic-input"}`},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
-			raw, err := json.Marshal(tc.body)
-			if err != nil {
-				t.Fatal(err)
-			}
-			r := httptest.NewRequest(http.MethodPost, "/api/v1/information-query/"+tc.path, strings.NewReader(string(raw)))
+			r := httptest.NewRequest(http.MethodPost, "/api/v1/information-query/"+tc.path, strings.NewReader(tc.body))
 			r.Header.Set("Content-Type", "application/json")
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, r)

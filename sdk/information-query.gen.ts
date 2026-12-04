@@ -72,6 +72,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/information-query/users/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Search current user identities by QQ number, student number, phone, email, nickname or short ID. Only the authenticated Admin channel is accepted. The server uses the caller's current authorized scopes. The request body is not logged. Results are returned only after audit commits. */
+        post: operations["searchAdminUsers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -83,18 +100,17 @@ export interface components {
         };
         Query: {
             /**
-             * @description Lead kind: name, student_id (requires explicit school), staff_id (faculty/staff identifier, requires explicit school), qq, or full account key.
+             * @description Lead kind: name, student_id, staff_id, qq, or full account key. Student or staff identifiers require a single school, supplied explicitly where no authorized single-school default applies.
              * @enum {string}
              */
             kind: "name" | "student_id" | "staff_id" | "qq" | "account";
             /** @description Canonical platform issuer:subject key for account (up to 2048 ASCII bytes). Other clues allow up to 256 Unicode code points. */
             value: string;
-            scope: components["schemas"]["Scope"];
+            /** @description Optional for Admin. Omission uses the server's default authorized scope. Bot queries must supply their delivery scope. */
+            scope?: components["schemas"]["Scope"];
             domains: ("profiles" | "verification" | "catalog" | "reviews" | "resources" | "billing" | "groups")[];
             /** @description Sensitive categories require the caller's permission and committed audit. Group delivery rejects all categories and requires the scope to match the authenticated conversation. */
             fields?: ("identity" | "document" | "material" | "refund_payee")[];
-            purpose: components["schemas"]["Purpose"];
-            ticket_reference?: components["schemas"]["TicketReference"];
             /** @description Total returned domain records, across all candidate groups. Candidate groups are capped at 50; processing budget may produce a shorter page. */
             limit: number;
             /** @description Opaque composite continuation for candidate and domain records; reuse only with the same query and principal. Stable exclusive pagination for unchanged source facts. Each request processes at most 50 candidates and 100 returned domain records; a short page can have a continuation. The server authenticates the cursor. Restart from page one if it is invalid. Field and domain selection order is insignificant. */
@@ -138,9 +154,8 @@ export interface components {
             field?: "identity" | "document" | "material" | "refund_payee";
         };
         AuditFilter: {
-            scope: components["schemas"]["Scope"];
-            purpose: components["schemas"]["Purpose"];
-            ticket_reference?: components["schemas"]["TicketReference"];
+            /** @description Optional for Admin. Omission uses the server's default authorized scope. Bot queries must supply their delivery scope. */
+            scope?: components["schemas"]["Scope"];
             /** @description Omitted or empty starts at the newest audit ID. Continue toward older IDs using the exclusive next_cursor from the previous page. */
             after?: string;
             limit: number;
@@ -152,7 +167,7 @@ export interface components {
              * @description Optional audit action filter.
              * @enum {string}
              */
-            action?: "query" | "query.rejected" | "audit.query" | "audit.rejected" | "provider.query" | "batch.preview" | "unknown";
+            action?: "query" | "query.rejected" | "audit.query" | "audit.rejected" | "provider.query" | "batch.preview" | "users.search" | "unknown";
             /**
              * @description Optional execution result filter.
              * @enum {string}
@@ -179,7 +194,7 @@ export interface components {
             actor: string;
             request_id: string;
             /**
-             * @description Structured audit purpose. Batch preview uses a fixed purpose. An entry without a validated category omits this field.
+             * @description System-generated audit category or a structured category retained on historical entries.
              * @enum {string}
              */
             purpose?: "support" | "moderation" | "investigation" | "compliance" | "batch_preview";
@@ -188,7 +203,7 @@ export interface components {
             channel: "admin" | "bot_private" | "bot_group" | "unknown";
             target_group: string;
             /** @enum {string} */
-            action: "query" | "query.rejected" | "audit.query" | "audit.rejected" | "provider.query" | "batch.preview" | "unknown";
+            action: "query" | "query.rejected" | "audit.query" | "audit.rejected" | "provider.query" | "batch.preview" | "users.search" | "unknown";
             /** @enum {string} */
             result: "success" | "denied" | "invalid_request" | "unauthenticated" | "unavailable" | "unknown";
             count: number;
@@ -256,7 +271,8 @@ export interface components {
             kind: "name" | "student_id" | "qq" | "account" | "staff_id";
             /** @description Up to 20 unique leads of the same kind, each at most 256 Unicode code points, including account keys. The authorized requester receives each original value in the corresponding response entry. */
             values: string[];
-            scope: components["schemas"]["Scope"];
+            /** @description Optional. Omission uses the server's default authorized scope. */
+            scope?: components["schemas"]["Scope"];
             domains: ("profiles" | "verification" | "catalog" | "reviews" | "resources" | "billing" | "groups")[];
         };
         DomainSummary: {
@@ -288,11 +304,6 @@ export interface components {
             /** @description True when the overall batch candidate (50) or record (700) budget stopped further probing. */
             truncated: boolean;
         };
-        /**
-         * @description Structured reason for the authorized query or audit review.
-         * @enum {string}
-         */
-        Purpose: "support" | "moderation" | "investigation" | "compliance";
         /** @description External work item identifier, for example OPS-1234. Use the assigned case identifier without query values or notes. */
         TicketReference: string;
         /**
@@ -300,6 +311,47 @@ export interface components {
          * @enum {string}
          */
         ErrorReason: "invalid_parameter" | "invalid_scope" | "school_required" | "invalid_account_key" | "cursor_mismatch" | "candidate_changed" | "payload_too_large" | "bot_disabled" | "bot_forbidden" | "channel_forbidden" | "domain_forbidden" | "field_forbidden" | "audit_forbidden" | "unauthenticated" | "auth_unavailable" | "resolver_unavailable" | "provider_unavailable" | "audit_unavailable" | "catalog_self_only" | "group_sensitive_forbidden" | "group_scope_forbidden" | "group_unavailable" | "invalid_lead";
+        UserSearchRequest: {
+            /** @description QQ number, student number, phone, email, nickname or short ID. */
+            query: string;
+            /** @default 20 */
+            limit: number;
+            /**
+             * @description Details requires information-query access. Selector uses authorization for Admin operations that select a user and returns only basic identifying labels.
+             * @default details
+             * @enum {string}
+             */
+            mode: "details" | "selector";
+        };
+        UserSearchResult: {
+            items: components["schemas"]["UserMatch"][];
+            /** @description More authorized matches exist. Narrow the search to distinguish them. */
+            has_more: boolean;
+        };
+        UserMatch: {
+            /** @description Opaque reference for Admin operations. Clients do not display it. */
+            account: string;
+            /** @description Display name. */
+            nickname: string;
+            /** @description Short account identifier. */
+            short_id: string;
+            /** @description School label within the current administrative scope. */
+            school?: string;
+            /** @description Current verification status, when available and authorized. */
+            verification_status?: string;
+            /** @description Masked phone number when available. */
+            phone?: string;
+            /** @description Masked email when available. */
+            email?: string;
+            /** @description Masked QQ number when available. */
+            qq?: string;
+            /** @description Whether a phone is bound, when known. */
+            phone_bound?: boolean;
+            /** @description Whether email is bound, when known. */
+            email_bound?: boolean;
+            /** @description Whether QQ is bound, when known. */
+            qq_bound?: boolean;
+        };
     };
     responses: never;
     parameters: never;
@@ -589,6 +641,94 @@ export interface operations {
             };
             /** @description Forbidden. When an installed catalog provider is explicitly requested outside the caller’s own account and a specified school with group *, the reason is catalog_self_only and the domain is catalog. No partial results are returned. */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Dependency or audit unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    searchAdminUsers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserSearchRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserSearchResult"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Admin user search is forbidden in this context. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unknown route */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Method not allowed */
+            405: {
+                headers: {
+                    Allow?: "POST";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Expected application/json */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };

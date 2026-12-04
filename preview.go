@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/StuHelper/stuhelper-platform/account"
+	"github.com/StuHelper/stuhelper-platform/admin"
 )
 
 const (
@@ -41,10 +42,7 @@ func (s Service) Preview(ctx context.Context, p account.Principal, id string, d 
 	if !p.Valid() {
 		return out, ErrUnauthenticated
 	}
-	if !clean(id, 128) || !scopeOK(q.Scope) || !validDelivery(d) || !selection(q.Domains, domains, 1) || !slices.Contains(kinds, q.Kind) {
-		return out, ErrInvalid
-	}
-	if (q.Kind == "student_id" || q.Kind == "staff_id") && q.Scope.School == "*" {
+	if !clean(id, 128) || !validDelivery(d) || !selection(q.Domains, domains, 1) || !slices.Contains(kinds, q.Kind) {
 		return out, ErrInvalid
 	}
 	if len(q.Values) < 1 || len(q.Values) > maxBatchLeads {
@@ -65,6 +63,16 @@ func (s Service) Preview(ctx context.Context, p account.Principal, id string, d 
 	// Batch preview is restricted to the admin channel and requires independent batch capability.
 	if d.Channel != "admin" {
 		return out, detailErr(ErrForbidden, "channel_forbidden", "", "")
+	}
+	if q.Scope == (admin.Scope{}) {
+		q.Scope, err = s.queryDefaultScope(ctx, p, q.Domains, "information-query.batch.read")
+		if err != nil {
+			return out, err
+		}
+		a.Scope = q.Scope
+	}
+	if !scopeOK(q.Scope) || ((q.Kind == "student_id" || q.Kind == "staff_id") && q.Scope.School == "*") {
+		return out, ErrInvalid
 	}
 	if s.Auth != nil {
 		s.Auth = queryAuthorizer{source: s.Auth, allowed: make(map[permission]bool)}

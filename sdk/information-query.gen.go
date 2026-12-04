@@ -26,6 +26,7 @@ const (
 	AuditActionQuery         AuditAction = "query"
 	AuditActionQueryRejected AuditAction = "query.rejected"
 	AuditActionUnknown       AuditAction = "unknown"
+	AuditActionUsersSearch   AuditAction = "users.search"
 )
 
 // Valid indicates whether the value is a known member of the AuditAction enum.
@@ -44,6 +45,8 @@ func (e AuditAction) Valid() bool {
 	case AuditActionQueryRejected:
 		return true
 	case AuditActionUnknown:
+		return true
+	case AuditActionUsersSearch:
 		return true
 	default:
 		return false
@@ -191,6 +194,7 @@ const (
 	AuditFilterActionQuery         AuditFilterAction = "query"
 	AuditFilterActionQueryRejected AuditFilterAction = "query.rejected"
 	AuditFilterActionUnknown       AuditFilterAction = "unknown"
+	AuditFilterActionUsersSearch   AuditFilterAction = "users.search"
 )
 
 // Valid indicates whether the value is a known member of the AuditFilterAction enum.
@@ -209,6 +213,8 @@ func (e AuditFilterAction) Valid() bool {
 	case AuditFilterActionQueryRejected:
 		return true
 	case AuditFilterActionUnknown:
+		return true
+	case AuditFilterActionUsersSearch:
 		return true
 	default:
 		return false
@@ -644,30 +650,6 @@ func (e FieldCategory) Valid() bool {
 	}
 }
 
-// Defines values for Purpose.
-const (
-	PurposeCompliance    Purpose = "compliance"
-	PurposeInvestigation Purpose = "investigation"
-	PurposeModeration    Purpose = "moderation"
-	PurposeSupport       Purpose = "support"
-)
-
-// Valid indicates whether the value is a known member of the Purpose enum.
-func (e Purpose) Valid() bool {
-	switch e {
-	case PurposeCompliance:
-		return true
-	case PurposeInvestigation:
-		return true
-	case PurposeModeration:
-		return true
-	case PurposeSupport:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for QueryDomains.
 const (
 	Billing      QueryDomains = "billing"
@@ -752,6 +734,24 @@ func (e QueryKind) Valid() bool {
 	}
 }
 
+// Defines values for UserSearchRequestMode.
+const (
+	Details  UserSearchRequestMode = "details"
+	Selector UserSearchRequestMode = "selector"
+)
+
+// Valid indicates whether the value is a known member of the UserSearchRequestMode enum.
+func (e UserSearchRequestMode) Valid() bool {
+	switch e {
+	case Details:
+		return true
+	case Selector:
+		return true
+	default:
+		return false
+	}
+}
+
 // Audit defines model for Audit.
 type Audit struct {
 	Action    AuditAction   `json:"action"`
@@ -769,7 +769,7 @@ type Audit struct {
 	// LeadKind Input kind for a batch preview audit when the kind is recognized.
 	LeadKind *AuditLeadKind `json:"lead_kind,omitempty"`
 
-	// Purpose Structured audit purpose. Batch preview uses a fixed purpose. An entry without a validated category omits this field.
+	// Purpose System-generated audit category or a structured category retained on historical entries.
 	Purpose *AuditPurpose `json:"purpose,omitempty"`
 
 	// Reason Machine-readable failure cause for localized recovery guidance.
@@ -796,7 +796,7 @@ type AuditFields string
 // AuditLeadKind Input kind for a batch preview audit when the kind is recognized.
 type AuditLeadKind string
 
-// AuditPurpose Structured audit purpose. Batch preview uses a fixed purpose. An entry without a validated category omits this field.
+// AuditPurpose System-generated audit category or a structured category retained on historical entries.
 type AuditPurpose string
 
 // AuditResult defines model for Audit.Result.
@@ -823,18 +823,12 @@ type AuditFilter struct {
 	CreatedUntil *time.Time `json:"created_until,omitempty"`
 	Limit        int        `json:"limit"`
 
-	// Purpose Structured reason for the authorized query or audit review.
-	Purpose Purpose `json:"purpose"`
-
 	// Result Optional execution result filter.
 	Result *AuditFilterResult `json:"result,omitempty"`
-	Scope  Scope              `json:"scope"`
+	Scope  *Scope             `json:"scope,omitempty"`
 
 	// Target Optional target account key matched against recorded audit targets.
 	Target *string `json:"target,omitempty"`
-
-	// TicketReference External work item identifier, for example OPS-1234. Use the assigned case identifier without query values or notes.
-	TicketReference *TicketReference `json:"ticket_reference,omitempty"`
 }
 
 // AuditFilterAction Optional audit action filter.
@@ -870,7 +864,7 @@ type BatchPreviewEntry struct {
 type BatchPreviewRequest struct {
 	Domains []BatchPreviewRequestDomains `json:"domains"`
 	Kind    BatchPreviewRequestKind      `json:"kind"`
-	Scope   Scope                        `json:"scope"`
+	Scope   *Scope                       `json:"scope,omitempty"`
 
 	// Values Up to 20 unique leads of the same kind, each at most 256 Unicode code points, including account keys. The authorized requester receives each original value in the corresponding response entry.
 	Values []string `json:"values"`
@@ -1009,9 +1003,6 @@ type Field struct {
 // FieldCategory defines model for Field.Category.
 type FieldCategory string
 
-// Purpose Structured reason for the authorized query or audit review.
-type Purpose string
-
 // Query defines model for Query.
 type Query struct {
 	// After Opaque composite continuation for candidate and domain records; reuse only with the same query and principal. Stable exclusive pagination for unchanged source facts. Each request processes at most 50 candidates and 100 returned domain records; a short page can have a continuation. The server authenticates the cursor. Restart from page one if it is invalid. Field and domain selection order is insignificant.
@@ -1021,18 +1012,12 @@ type Query struct {
 	// Fields Sensitive categories require the caller's permission and committed audit. Group delivery rejects all categories and requires the scope to match the authenticated conversation.
 	Fields *[]QueryFields `json:"fields,omitempty"`
 
-	// Kind Lead kind: name, student_id (requires explicit school), staff_id (faculty/staff identifier, requires explicit school), qq, or full account key.
+	// Kind Lead kind: name, student_id, staff_id, qq, or full account key. Student or staff identifiers require a single school, supplied explicitly where no authorized single-school default applies.
 	Kind QueryKind `json:"kind"`
 
 	// Limit Total returned domain records, across all candidate groups. Candidate groups are capped at 50; processing budget may produce a shorter page.
-	Limit int `json:"limit"`
-
-	// Purpose Structured reason for the authorized query or audit review.
-	Purpose Purpose `json:"purpose"`
-	Scope   Scope   `json:"scope"`
-
-	// TicketReference External work item identifier, for example OPS-1234. Use the assigned case identifier without query values or notes.
-	TicketReference *TicketReference `json:"ticket_reference,omitempty"`
+	Limit int    `json:"limit"`
+	Scope *Scope `json:"scope,omitempty"`
 
 	// Value Canonical platform issuer:subject key for account (up to 2048 ASCII bytes). Other clues allow up to 256 Unicode code points.
 	Value string `json:"value"`
@@ -1044,7 +1029,7 @@ type QueryDomains string
 // QueryFields defines model for Query.Fields.
 type QueryFields string
 
-// QueryKind Lead kind: name, student_id (requires explicit school), staff_id (faculty/staff identifier, requires explicit school), qq, or full account key.
+// QueryKind Lead kind: name, student_id, staff_id, qq, or full account key. Student or staff identifiers require a single school, supplied explicitly where no authorized single-school default applies.
 type QueryKind string
 
 // Record defines model for Record.
@@ -1077,6 +1062,63 @@ type Scope struct {
 // TicketReference External work item identifier, for example OPS-1234. Use the assigned case identifier without query values or notes.
 type TicketReference = string
 
+// UserMatch defines model for UserMatch.
+type UserMatch struct {
+	// Account Opaque reference for Admin operations. Clients do not display it.
+	Account string `json:"account"`
+
+	// Email Masked email when available.
+	Email *string `json:"email,omitempty"`
+
+	// EmailBound Whether email is bound, when known.
+	EmailBound *bool `json:"email_bound,omitempty"`
+
+	// Nickname Display name.
+	Nickname string `json:"nickname"`
+
+	// Phone Masked phone number when available.
+	Phone *string `json:"phone,omitempty"`
+
+	// PhoneBound Whether a phone is bound, when known.
+	PhoneBound *bool `json:"phone_bound,omitempty"`
+
+	// Qq Masked QQ number when available.
+	Qq *string `json:"qq,omitempty"`
+
+	// QqBound Whether QQ is bound, when known.
+	QqBound *bool `json:"qq_bound,omitempty"`
+
+	// School School label within the current administrative scope.
+	School *string `json:"school,omitempty"`
+
+	// ShortId Short account identifier.
+	ShortId string `json:"short_id"`
+
+	// VerificationStatus Current verification status, when available and authorized.
+	VerificationStatus *string `json:"verification_status,omitempty"`
+}
+
+// UserSearchRequest defines model for UserSearchRequest.
+type UserSearchRequest struct {
+	Limit *int `json:"limit,omitempty"`
+
+	// Mode Details requires information-query access. Selector uses authorization for Admin operations that select a user and returns only basic identifying labels.
+	Mode *UserSearchRequestMode `json:"mode,omitempty"`
+
+	// Query QQ number, student number, phone, email, nickname or short ID.
+	Query string `json:"query"`
+}
+
+// UserSearchRequestMode Details requires information-query access. Selector uses authorization for Admin operations that select a user and returns only basic identifying labels.
+type UserSearchRequestMode string
+
+// UserSearchResult defines model for UserSearchResult.
+type UserSearchResult struct {
+	// HasMore More authorized matches exist. Narrow the search to distinguish them.
+	HasMore bool        `json:"has_more"`
+	Items   []UserMatch `json:"items"`
+}
+
 // QueryInformationAuditJSONRequestBody defines body for QueryInformationAudit for application/json ContentType.
 type QueryInformationAuditJSONRequestBody = AuditFilter
 
@@ -1088,6 +1130,9 @@ type PreviewInformationBatchJSONRequestBody = BatchPreviewRequest
 
 // QueryInformationJSONRequestBody defines body for QueryInformation for application/json ContentType.
 type QueryInformationJSONRequestBody = Query
+
+// SearchAdminUsersJSONRequestBody defines body for SearchAdminUsers for application/json ContentType.
+type SearchAdminUsersJSONRequestBody = UserSearchRequest
 
 // RequestEditorFn is the function signature for the RequestEditor callback function
 type RequestEditorFn func(ctx context.Context, req *http.Request) error
@@ -1210,6 +1255,18 @@ type ClientInterface interface {
 	//
 	// Authenticated principal and delivery channel are supplied by trusted host middleware. Query values must not be logged. Sensitive data is released only after audit commits.
 	QueryInformation(ctx context.Context, body QueryInformationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SearchAdminUsersWithBody performs a POST /api/v1/information-query/users/search (the `SearchAdminUsers` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Search current user identities by QQ number, student number, phone, email, nickname or short ID. Only the authenticated Admin channel is accepted. The server uses the caller's current authorized scopes. The request body is not logged. Results are returned only after audit commits.
+	SearchAdminUsersWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SearchAdminUsers performs a POST /api/v1/information-query/users/search (the `SearchAdminUsers` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Search current user identities by QQ number, student number, phone, email, nickname or short ID. Only the authenticated Admin channel is accepted. The server uses the caller's current authorized scopes. The request body is not logged. Results are returned only after audit commits.
+	SearchAdminUsers(ctx context.Context, body SearchAdminUsersJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 }
 
 // QueryInformationAuditWithBody performs a POST /api/v1/information-query/audit/query (the `QueryInformationAudit` operationId) request,
@@ -1330,6 +1387,38 @@ func (c *Client) QueryInformationWithBody(ctx context.Context, contentType strin
 // Authenticated principal and delivery channel are supplied by trusted host middleware. Query values must not be logged. Sensitive data is released only after audit commits.
 func (c *Client) QueryInformation(ctx context.Context, body QueryInformationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewQueryInformationRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SearchAdminUsersWithBody performs a POST /api/v1/information-query/users/search (the `SearchAdminUsers` operationId) request,
+// with any type of body and a specified content type.
+//
+// Search current user identities by QQ number, student number, phone, email, nickname or short ID. Only the authenticated Admin channel is accepted. The server uses the caller's current authorized scopes. The request body is not logged. Results are returned only after audit commits.
+func (c *Client) SearchAdminUsersWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSearchAdminUsersRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SearchAdminUsers performs a POST /api/v1/information-query/users/search (the `SearchAdminUsers` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Search current user identities by QQ number, student number, phone, email, nickname or short ID. Only the authenticated Admin channel is accepted. The server uses the caller's current authorized scopes. The request body is not logged. Results are returned only after audit commits.
+func (c *Client) SearchAdminUsers(ctx context.Context, body SearchAdminUsersJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSearchAdminUsersRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -1500,6 +1589,46 @@ func NewQueryInformationRequestWithBody(server string, contentType string, body 
 	return req, nil
 }
 
+// NewSearchAdminUsersRequest calls the generic SearchAdminUsers builder with application/json body
+func NewSearchAdminUsersRequest(server string, body SearchAdminUsersJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSearchAdminUsersRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewSearchAdminUsersRequestWithBody constructs an http.Request for the SearchAdminUsers method, with any body, and a specified content type
+func NewSearchAdminUsersRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/information-query/users/search")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 func (c *Client) applyEditors(ctx context.Context, req *http.Request, additionalEditors []RequestEditorFn) error {
 	for _, r := range c.RequestEditors {
 		if err := r(ctx, req); err != nil {
@@ -1599,6 +1728,20 @@ type ClientWithResponsesInterface interface {
 	//
 	// Authenticated principal and delivery channel are supplied by trusted host middleware. Query values must not be logged. Sensitive data is released only after audit commits.
 	QueryInformationWithResponse(ctx context.Context, body QueryInformationJSONRequestBody, reqEditors ...RequestEditorFn) (*QueryInformationResponse, error)
+
+	// SearchAdminUsersWithBodyWithResponse performs a POST /api/v1/information-query/users/search (the `SearchAdminUsers` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Search current user identities by QQ number, student number, phone, email, nickname or short ID. Only the authenticated Admin channel is accepted. The server uses the caller's current authorized scopes. The request body is not logged. Results are returned only after audit commits.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	SearchAdminUsersWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SearchAdminUsersResponse, error)
+
+	// SearchAdminUsersWithResponse performs a POST /api/v1/information-query/users/search (the `SearchAdminUsers` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Search current user identities by QQ number, student number, phone, email, nickname or short ID. Only the authenticated Admin channel is accepted. The server uses the caller's current authorized scopes. The request body is not logged. Results are returned only after audit commits.
+	SearchAdminUsersWithResponse(ctx context.Context, body SearchAdminUsersJSONRequestBody, reqEditors ...RequestEditorFn) (*SearchAdminUsersResponse, error)
 }
 
 // QueryInformationAuditResponse405Headers the declared response headers of an HTTP 405 response for QueryInformationAudit
@@ -1940,6 +2083,103 @@ func (r QueryInformationResponse) ContentType() string {
 	return ""
 }
 
+// SearchAdminUsersResponse405Headers the declared response headers of an HTTP 405 response for SearchAdminUsers
+type SearchAdminUsersResponse405Headers struct {
+	Allow *string
+}
+
+type SearchAdminUsersResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *UserSearchResult
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Error
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Error
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Error
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSON405 the response for an HTTP 405 `application/json` response
+	JSON405 *Error
+	// JSON415 the response for an HTTP 415 `application/json` response
+	JSON415 *Error
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Error
+	// Headers405 the parsed response headers for an HTTP 405 response
+	Headers405 *SearchAdminUsersResponse405Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r SearchAdminUsersResponse) GetJSON200() *UserSearchResult {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r SearchAdminUsersResponse) GetJSON400() *Error {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r SearchAdminUsersResponse) GetJSON401() *Error {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r SearchAdminUsersResponse) GetJSON403() *Error {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r SearchAdminUsersResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSON405 returns the response for an HTTP 405 `application/json` response
+func (r SearchAdminUsersResponse) GetJSON405() *Error {
+	return r.JSON405
+}
+
+// GetJSON415 returns the response for an HTTP 415 `application/json` response
+func (r SearchAdminUsersResponse) GetJSON415() *Error {
+	return r.JSON415
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r SearchAdminUsersResponse) GetJSON503() *Error {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r SearchAdminUsersResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r SearchAdminUsersResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SearchAdminUsersResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r SearchAdminUsersResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // QueryInformationAuditWithBodyWithResponse performs a POST /api/v1/information-query/audit/query (the `QueryInformationAudit` operationId) request,
 // with any type of body and a specified content type.
 //
@@ -2042,6 +2282,32 @@ func (c *ClientWithResponses) QueryInformationWithResponse(ctx context.Context, 
 		return nil, err
 	}
 	return ParseQueryInformationResponse(rsp)
+}
+
+// SearchAdminUsersWithBodyWithResponse performs a POST /api/v1/information-query/users/search (the `SearchAdminUsers` operationId) request,
+// with any type of body and a specified content type.
+//
+// Search current user identities by QQ number, student number, phone, email, nickname or short ID. Only the authenticated Admin channel is accepted. The server uses the caller's current authorized scopes. The request body is not logged. Results are returned only after audit commits.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) SearchAdminUsersWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SearchAdminUsersResponse, error) {
+	rsp, err := c.SearchAdminUsersWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSearchAdminUsersResponse(rsp)
+}
+
+// SearchAdminUsersWithResponse performs a POST /api/v1/information-query/users/search (the `SearchAdminUsers` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Search current user identities by QQ number, student number, phone, email, nickname or short ID. Only the authenticated Admin channel is accepted. The server uses the caller's current authorized scopes. The request body is not logged. Results are returned only after audit commits.
+func (c *ClientWithResponses) SearchAdminUsersWithResponse(ctx context.Context, body SearchAdminUsersJSONRequestBody, reqEditors ...RequestEditorFn) (*SearchAdminUsersResponse, error) {
+	rsp, err := c.SearchAdminUsers(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSearchAdminUsersResponse(rsp)
 }
 
 // ParseQueryInformationAuditResponse parses an HTTP response from a QueryInformationAuditWithResponse call
@@ -2328,6 +2594,94 @@ func ParseQueryInformationResponse(rsp *http.Response) (*QueryInformationRespons
 	switch {
 	case rsp.StatusCode == 405:
 		var headers QueryInformationResponse405Headers
+		if values := rsp.Header.Values("Allow"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Allow", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.Allow = &value
+		}
+		response.Headers405 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseSearchAdminUsersResponse parses an HTTP response from a SearchAdminUsersWithResponse call
+func ParseSearchAdminUsersResponse(rsp *http.Response) (*SearchAdminUsersResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SearchAdminUsersResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest UserSearchResult
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 405:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON405 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON415 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 405:
+		var headers SearchAdminUsersResponse405Headers
 		if values := rsp.Header.Values("Allow"); len(values) > 0 {
 			var value string
 			if err := runtime.BindStyledParameterWithOptions("simple", "Allow", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {

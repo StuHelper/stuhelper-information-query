@@ -43,10 +43,11 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	const queryPath = "/api/v1/information-query/query"
+	const userSearchPath = "/api/v1/information-query/users/search"
 	const auditPath = "/api/v1/information-query/audit/query"
 	const previewPath = "/api/v1/information-query/preview"
 	const capabilitiesPath = "/api/v1/information-query/capabilities"
-	if r.URL.Path != queryPath && r.URL.Path != auditPath && r.URL.Path != capabilitiesPath && r.URL.Path != previewPath {
+	if r.URL.Path != queryPath && r.URL.Path != auditPath && r.URL.Path != capabilitiesPath && r.URL.Path != previewPath && r.URL.Path != userSearchPath {
 		writeCode(w, 404, "not_found")
 		return
 	}
@@ -75,6 +76,9 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == previewPath {
 		reject = h.Service.RejectPreview
 	}
+	if r.URL.Path == userSearchPath {
+		reject = h.Service.RejectUserSearch
+	}
 	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || media != "application/json" {
 		if r.URL.Path == capabilitiesPath {
@@ -89,6 +93,16 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var out any
+	if r.URL.Path == userSearchPath {
+		var q iq.UserSearchRequest
+		if err = decode(w, r, &q, maxJSONBodyBytes); err == nil {
+			out, err = h.Service.SearchUsers(r.Context(), p, id, d, q)
+		} else {
+			err = reject(r.Context(), p, id, d, err)
+		}
+		write(w, out, err)
+		return
+	}
 	if r.URL.Path == previewPath {
 		var q iq.BatchQuery
 		if err = decode(w, r, &q, maxPreviewBodyBytes); err == nil {

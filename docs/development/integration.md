@@ -1,7 +1,7 @@
 ---
 type: development
 status: InReview
-updated: 2026-12-02
+updated: 2026-12-05
 ---
 
 # 信息查询装配与实施状态
@@ -10,6 +10,7 @@ updated: 2026-12-02
 
 | 方法 | 路径 | 行为 |
 | --- | --- | --- |
+| POST | `/api/v1/information-query/users/search` | 管理端单框查人，自动应用当前管理员授权范围 |
 | POST | `/api/v1/information-query/query` | 按线索解析候选，再按账号查询业务域 |
 | POST | `/api/v1/information-query/preview` | 按行回显线索，返回掩码候选和计数 |
 | POST | `/api/v1/information-query/audit/query` | 独立授权的分页审计查询 |
@@ -19,7 +20,7 @@ updated: 2026-12-02
 
 查询或预览显式请求已装配的 catalog 域，目标或范围不满足上述条件时，返回 403、原因 `catalog_self_only` 及域 `catalog`。整个请求记录拒绝审计，不返回部分结果。提供方故障仍返回 503。
 
-OpenAPI 版本为 0.4.0。查询 kind 为 name、student_id、staff_id、qq、account。student_id 与 staff_id 必须指定学校。响应 groups 按候选分组，每组包含 candidate、items 与 has_more，候选保留 account、source、current、changed_at、scope 和区分标签 label。
+OpenAPI 版本为 0.5.0。查询 kind 为 name、student_id、staff_id、qq、account。student_id 与 staff_id 使用单一学校。管理员只有一个适用学校时可直接使用默认范围。响应 groups 按候选分组，每组包含 candidate、items 与 has_more，候选保留 account、source、current、changed_at、scope 和区分标签 label。
 
 客户端使用与宿主锁定提交一致的 SDK。判断能力预检、预览或审计筛选是否可用时，核对组合所用的 OpenAPI 快照与路由。
 
@@ -39,13 +40,17 @@ OpenAPI 版本为 0.4.0。查询 kind 为 name、student_id、staff_id、qq、ac
 
 失败响应保留 code，并通过可选 reason、domain、field 返回细分机器码（如 school_required、candidate_changed、domain_forbidden、field_forbidden）与受阻枚举标识，从不回显原始查询值。
 
-`capabilities` 接收可选 `scope`，管理端默认全局范围。管理端选项使用获权域和已装配域的交集，多个选中域的敏感类别取交集。预检限时 3 秒，不追加查询审计。
+`capabilities` 接收可选 `scope`，管理端默认使用当前授权范围。管理端选项使用获权域和已装配域的交集，多个选中域的敏感类别取交集。预检限时 3 秒，不追加查询审计。
 
 批量预览每次接收 1 至 20 条同类型唯一线索，所有类型均限制为 256 个 Unicode 码点。请求限于 `admin` 渠道，要求 `information-query.batch.read` 和所选域的读取权限。
 
 审计提交后，只向发起人按输入顺序返回 `entries`。各条目的 `index` 对应输入下标，`value` 保留线索原值。每条线索最多返回 5 个候选，每批最多 50 个。各候选按域返回最多 20 条记录的计数，并标记是否还有更多。
 
 候选保留完整账号键与掩码标签。预览接口拒绝 `fields` 参数，响应只含线索、候选和业务记录计数。
+
+管理端直接查人接收一个查询值，可输入 QQ 号、学号、手机号、邮箱、昵称或短 ID。服务器按当前授权计算范围，最多返回 50 条匹配，默认返回 20 条。联系电话、邮箱和 QQ 号掩码返回。
+
+授权业务操作使用选择模式时，响应只保留选人所需的昵称、短 ID 和范围内学校。供后续请求使用的账号引用只由客户端传递。资格、绑定或审计服务不可用时停止返回结果。
 
 ## 端口与装配
 
@@ -64,6 +69,8 @@ Service.Resolvers 按 kind 装配：name、student_id、staff_id 接 verificatio
 候选 `label` 只含区分重名和师生身份所需的掩码字段或非敏感标签，均标记 `masked=true`。来源、账号键和游标使用业务标识，禁止嵌入原始姓名、学号、教工号或 QQ 号。
 
 返回候选前，编排检查所有申请域的权限，并复核候选范围、掩码和字段大小。响应等待审计提交。
+
+Service.Scopes 读取当前有效授权。Service.Users 由宿主绑定到各标识的数据所有方，先按范围过滤，再应用条数限制。编排在返回前复核范围内的账号当前资格或群成员事实。
 
 Service.Providers 按业务域装配。Provider 仅接收 kind=account 与完整账号键，先授权、按范围过滤，再按 ID 升序分页。After 是排他记录 ID，Limit 上限 100。记录 ID 使用 `<domain>:<id>`，Subject 必须与查询账号一致。
 
@@ -109,17 +116,13 @@ HTTP 限制批量预览正文为 80 KiB，其余正文为 16 KiB。接口拒绝�
 
 每次 Query 对同一操作者、能力和完整范围复用已通过的编排层授权，翻页重新授权。完整查询默认掩码显示姓名、学号、手机号和 QQ 号。操作者主动申请 `identity` 且通过编排层和提供方的类别授权后，获得完整值并留下披露审计。
 
-查询与审计查询记录操作者、请求 ID、用途、范围、数量、时间、结果、渠道和权限依据。业务查询记录目标账号键和敏感类别，群聊查询另记实际群。拒绝写入稳定原因码。
-
-操作者选择 `support`、`moderation`、`investigation` 或 `compliance`。可填写外部工单编号 `ticket_reference`，格式由 OpenAPI 约束。历史自由文本保留在原始审计行，常规查询响应只提供有效的结构化用途。
+查询与审计读取自动记录操作者、请求 ID、操作、目标、范围、数量、时间、结果、渠道和权限依据。群聊查询另记实际群。拒绝写入稳定原因码。审计保留历史结构化用途与工单编号。
 
 预览使用固定用途 `batch_preview`，以 `lead_kind` 和 `lead_digest` 记录线索。摘要按整批输入顺序计算，绑定请求 ID，使用 `Service.CursorKey` 的 HMAC-SHA256。预览日志与审计均省略原始线索和目标账号键。提供方写审计时保留调用上下文。
 
 响应在对应审计写入成功后返回。写入失败返回 503。记录只保留申请或实际明文披露的敏感类别，无权结果记为 `denied`。落盘前清洗数据，姓名、学号、教工号、QQ 线索、请求正文和业务字段值不写入审计。
 
 审计查询按 ID 倒序返回最新记录。`after` 为可选的排他上界游标，首页可省略。支持按范围、操作者、目标、操作、结果、渠道及时间段筛选。读取时裁剪超出审计员权限范围的目标。
-
-`purpose` 是本次读取审计的事由，记录于新增的 `audit.query` 审计行。历史记录筛选使用上述查询字段。
 
 ## 审计保留与维护
 
